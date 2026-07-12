@@ -23,6 +23,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/bills")
+@CrossOrigin(origins = "*")
 public class ExportBillController {
 
     private static final Logger logger = LoggerFactory.getLogger(ExportBillController.class);

@@ -15,6 +15,7 @@ import java.security.Principal;
 import java.util.List;
 import java.util.Map;
 
+@CrossOrigin(origins = "*")
 @RestController
 @RequestMapping("/compliance")
 @PreAuthorize("hasAnyRole('COMPLIANCE', 'ADMIN')")

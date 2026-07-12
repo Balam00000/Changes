@@ -25,6 +25,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/lcs")
+@CrossOrigin(origins = "*")
 public class LetterOfCreditController {
 
     private static final Logger logger = LoggerFactory.getLogger(LetterOfCreditController.class);

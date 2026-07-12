@@ -90,7 +90,8 @@ public class BankGuaranteeServiceImpl implements BankGuaranteeService {
 
     @Transactional
     public BankGuarantee createBG(BankGuarantee bg, Long clientId, Long facilityId, String username) {
-        logger.info("BG creation initiated by user='{}' for clientId={}, facilityId={}", username, clientId, facilityId);
+        logger.info("BG creation initiated by user='{}' for clientId={}, facilityId={}", username, clientId,
+                facilityId);
 
         CorporateClient client = clientRepository.findById(clientId)
                 .orElseThrow(() -> {
@@ -111,7 +112,8 @@ public class BankGuaranteeServiceImpl implements BankGuaranteeService {
 
         // Limit Check for BG
         BigDecimal availableLimit = facility.getLimitAmount().subtract(facility.getUtilizedAmount());
-        logger.debug("BG facility limit check: requested={}, available={}, facilityId={}", bg.getAmount(), availableLimit, facilityId);
+        logger.debug("BG facility limit check: requested={}, available={}, facilityId={}", bg.getAmount(),
+                availableLimit, facilityId);
         if (bg.getAmount().compareTo(availableLimit) > 0) {
             logger.warn("Insufficient credit facility limit for BG. requested={}, available={}, facilityId={}",
                     bg.getAmount(), availableLimit, facilityId);
@@ -124,7 +126,8 @@ public class BankGuaranteeServiceImpl implements BankGuaranteeService {
         bg.setStatus(BankGuaranteeStatus.DRAFT);
 
         if (bg.getBgNumber() == null || bg.getBgNumber().trim().isEmpty()) {
-            bg.setBgNumber("BG-" + LocalDate.now().getYear() + "-" + String.format("%04d", (int)(Math.random() * 9000 + 1000)));
+            bg.setBgNumber("BG-" + LocalDate.now().getYear() + "-"
+                    + String.format("%04d", (int) (Math.random() * 9000 + 1000)));
         }
 
         BankGuarantee savedBG = bgRepository.save(bg);
@@ -132,7 +135,9 @@ public class BankGuaranteeServiceImpl implements BankGuaranteeService {
                 savedBG.getBgNumber(), savedBG.getAmount(), savedBG.getCurrency(), clientId, username);
 
         auditLogService.log(null, username, "BG_CREATION_DRAFT",
-                "Created BG Draft: " + savedBG.getBgNumber() + " for " + savedBG.getAmount() + " " + savedBG.getCurrency(), null);
+                "Created BG Draft: " + savedBG.getBgNumber() + " for " + savedBG.getAmount() + " "
+                        + savedBG.getCurrency(),
+                null);
 
         // Sanctions screening trigger
         logger.info("Triggering sanctions screening for BG beneficiary='{}'", bg.getBeneficiaryName());
@@ -153,43 +158,51 @@ public class BankGuaranteeServiceImpl implements BankGuaranteeService {
         boolean hasComplianceHold = !sanctionsScreeningRepository
                 .findByTransactionIdAndStatus(bg.getBgNumber(), SanctionsScreeningStatus.FLAGGED).isEmpty();
         if (hasComplianceHold) {
-            logger.warn("COMPLIANCE HOLD: Status update blocked for BG='{}', user='{}'. Unresolved FLAGGED screening exists.",
-                     bg.getBgNumber(), username);
+            logger.warn(
+                    "COMPLIANCE HOLD: Status update blocked for BG='{}', user='{}'. Unresolved FLAGGED screening exists.",
+                    bg.getBgNumber(), username);
             auditLogService.log(null, username, "COMPLIANCE_HOLD_BLOCKED",
-                     "Blocked status update on BG " + bg.getBgNumber() + " — open compliance hold (FLAGGED screening). Resolve via Compliance module first.", null);
+                    "Blocked status update on BG " + bg.getBgNumber()
+                            + " — open compliance hold (FLAGGED screening). Resolve via Compliance module first.",
+                    null);
             throw new IllegalStateException(
-                     "COMPLIANCE_HOLD: Bank Guarantee '" + bg.getBgNumber() + "' has an unresolved sanctions screening flag. " +
-                     "A Compliance Manager must clear or block this entity before status can be advanced.");
+                    "COMPLIANCE_HOLD: Bank Guarantee '" + bg.getBgNumber()
+                            + "' has an unresolved sanctions screening flag. " +
+                            "A Compliance Manager must clear or block this entity before status can be advanced.");
         }
 
         bg.setStatus(status);
 
         if (status == BankGuaranteeStatus.ACTIVE && oldStatus != BankGuaranteeStatus.ACTIVE) {
-            logger.info("BG transitioning to ACTIVE — blocking facility limit. bgNumber='{}', amount={}", bg.getBgNumber(), bg.getAmount());
+            logger.info("BG transitioning to ACTIVE — blocking facility limit. bgNumber='{}', amount={}",
+                    bg.getBgNumber(), bg.getAmount());
             CreditFacility facility = bg.getCreditFacility();
             BigDecimal available = facility.getLimitAmount().subtract(facility.getUtilizedAmount());
             if (bg.getAmount().compareTo(available) > 0) {
                 logger.warn("Facility limit exceeded during BG activation. bgNumber='{}', required={}, available={}",
-                         bg.getBgNumber(), bg.getAmount(), available);
+                        bg.getBgNumber(), bg.getAmount(), available);
                 throw new BadRequestException("Cannot activate BG: Facility limit exceeded. Available: " + available);
             }
             facility.setUtilizedAmount(facility.getUtilizedAmount().add(bg.getAmount()));
             facilityRepository.save(facility);
-            logger.info("Facility limit updated for BG activation: facilityId={}, newUtilized={}", facility.getId(), facility.getUtilizedAmount());
+            logger.info("Facility limit updated for BG activation: facilityId={}, newUtilized={}", facility.getId(),
+                    facility.getUtilizedAmount());
         } else if (status == BankGuaranteeStatus.RELEASED && oldStatus == BankGuaranteeStatus.ACTIVE) {
-            logger.info("BG released — refunding facility limit. bgNumber='{}', amount={}", bg.getBgNumber(), bg.getAmount());
+            logger.info("BG released — refunding facility limit. bgNumber='{}', amount={}", bg.getBgNumber(),
+                    bg.getAmount());
             CreditFacility facility = bg.getCreditFacility();
             BigDecimal refundAmount = bg.getAmount().min(facility.getUtilizedAmount());
             facility.setUtilizedAmount(facility.getUtilizedAmount().subtract(refundAmount));
             facilityRepository.save(facility);
-            logger.info("Facility limit refunded: facilityId={}, refunded={}, newUtilized={}", facility.getId(), refundAmount, facility.getUtilizedAmount());
+            logger.info("Facility limit refunded: facilityId={}, refunded={}, newUtilized={}", facility.getId(),
+                    refundAmount, facility.getUtilizedAmount());
         }
 
         BankGuarantee updated = bgRepository.save(bg);
         logger.info("BG status updated: bgNumber='{}', from='{}' to='{}', by user='{}'",
-                 bg.getBgNumber(), oldStatus, status, username);
+                bg.getBgNumber(), oldStatus, status, username);
         auditLogService.log(null, username, "BG_STATUS_UPDATE",
-                 "Updated BG status: " + bg.getBgNumber() + " from " + oldStatus + " to " + status, null);
+                "Updated BG status: " + bg.getBgNumber() + " from " + oldStatus + " to " + status, null);
 
         try {
             if (status == BankGuaranteeStatus.ACTIVE) {
@@ -197,22 +210,20 @@ public class BankGuaranteeServiceImpl implements BankGuaranteeService {
                         bg.getClient().getId(),
                         "Bank Guarantee Active",
                         "Your Bank Guarantee " + bg.getBgNumber() + " is now ACTIVE.",
-                        "BANK_GUARANTEE"
-                );
+                        "BANK_GUARANTEE");
             } else if (status == BankGuaranteeStatus.RELEASED) {
                 notificationService.sendNotification(
                         bg.getClient().getId(),
                         "Bank Guarantee Released",
                         "Your Bank Guarantee " + bg.getBgNumber() + " has been released.",
-                        "BANK_GUARANTEE"
-                );
+                        "BANK_GUARANTEE");
             } else {
                 notificationService.sendNotification(
                         bg.getClient().getId(),
                         "Bank Guarantee Status Updated",
-                        "Your Bank Guarantee " + bg.getBgNumber() + " status has been updated from " + oldStatus + " to " + status + ".",
-                        "BANK_GUARANTEE"
-                );
+                        "Your Bank Guarantee " + bg.getBgNumber() + " status has been updated from " + oldStatus
+                                + " to " + status + ".",
+                        "BANK_GUARANTEE");
             }
         } catch (Exception e) {
             logger.error("Failed to send BG status notification for bgId={}: {}", bg.getId(), e.getMessage(), e);
@@ -230,7 +241,7 @@ public class BankGuaranteeServiceImpl implements BankGuaranteeService {
         if (bg.getStatus() != BankGuaranteeStatus.DRAFT) {
             logger.warn("Cannot submit non-DRAFT BG for approval: bgId={}, currentStatus='{}'", id, bg.getStatus());
             throw new BadRequestException(
-                "Only DRAFT guarantees can be submitted for approval. Current status: " + bg.getStatus());
+                    "Only DRAFT guarantees can be submitted for approval. Current status: " + bg.getStatus());
         }
         bg.setStatus(BankGuaranteeStatus.PENDING_APPROVAL);
         BankGuarantee updated = bgRepository.save(bg);
@@ -245,8 +256,7 @@ public class BankGuaranteeServiceImpl implements BankGuaranteeService {
                     opsUserIds,
                     "BG Approval Required",
                     "Bank Guarantee " + bg.getBgNumber() + " has been submitted for approval by " + username + ".",
-                    "APPROVAL"
-            );
+                    "APPROVAL");
         } catch (Exception e) {
             logger.error("Failed to send BG submission notification for bgId={}: {}", bg.getId(), e.getMessage(), e);
         }
@@ -270,7 +280,8 @@ public class BankGuaranteeServiceImpl implements BankGuaranteeService {
         claim.setPaymentDetails(paymentDetails);
 
         BGClaim saved = claimRepository.save(claim);
-        logger.info("BG claim created: claimRef='{}', bgNumber='{}', amount={}", saved.getClaimRef(), bg.getBgNumber(), amount);
+        logger.info("BG claim created: claimRef='{}', bgNumber='{}', amount={}", saved.getClaimRef(), bg.getBgNumber(),
+                amount);
 
         try {
             List<User> opsUsers = userRepository.findByRole("OPERATIONS");
@@ -278,9 +289,9 @@ public class BankGuaranteeServiceImpl implements BankGuaranteeService {
             notificationService.broadcastNotification(
                     opsUserIds,
                     "BG Claim Filed",
-                    "A claim " + saved.getClaimRef() + " of " + amount + " " + bg.getCurrency() + " has been filed against Bank Guarantee " + bg.getBgNumber() + ".",
-                    "ALERT"
-            );
+                    "A claim " + saved.getClaimRef() + " of " + amount + " " + bg.getCurrency()
+                            + " has been filed against Bank Guarantee " + bg.getBgNumber() + ".",
+                    "ALERT");
         } catch (Exception e) {
             logger.error("Failed to send BG claim filed notification for bgId={}: {}", bg.getId(), e.getMessage(), e);
         }
@@ -304,17 +315,21 @@ public class BankGuaranteeServiceImpl implements BankGuaranteeService {
             BankGuarantee bg = claim.getBg();
             bg.setStatus(BankGuaranteeStatus.CLAIMED);
             bgRepository.save(bg);
-            logger.info("BG marked CLAIMED after approved claim: bgNumber='{}', claimRef='{}'", bg.getBgNumber(), claim.getClaimRef());
+            logger.info("BG marked CLAIMED after approved claim: bgNumber='{}', claimRef='{}'", bg.getBgNumber(),
+                    claim.getClaimRef());
 
             // Release facility utilization
             CreditFacility facility = bg.getCreditFacility();
             BigDecimal releaseAmount = bg.getAmount().min(facility.getUtilizedAmount());
             facility.setUtilizedAmount(facility.getUtilizedAmount().subtract(releaseAmount));
             facilityRepository.save(facility);
-            logger.info("Facility limit released after BG claim approval: facilityId={}, released={}", facility.getId(), releaseAmount);
+            logger.info("Facility limit released after BG claim approval: facilityId={}, released={}", facility.getId(),
+                    releaseAmount);
 
             auditLogService.log(null, username, "BG_CLAIM_APPROVED",
-                    "Approved BG Claim: " + claim.getClaimRef() + " of " + claim.getAmount() + " USD. Settled and closed BG.", null);
+                    "Approved BG Claim: " + claim.getClaimRef() + " of " + claim.getAmount()
+                            + " USD. Settled and closed BG.",
+                    null);
         } else {
             logger.info("BG claim status updated to '{}': claimRef='{}'", status, claim.getClaimRef());
         }
@@ -326,11 +341,12 @@ public class BankGuaranteeServiceImpl implements BankGuaranteeService {
             notificationService.sendNotification(
                     claim.getBg().getClient().getId(),
                     "BG Claim Processed",
-                    "The claim " + claim.getClaimRef() + " against Bank Guarantee " + claim.getBg().getBgNumber() + " has been " + statusStr + ".",
-                    "BANK_GUARANTEE"
-            );
+                    "The claim " + claim.getClaimRef() + " against Bank Guarantee " + claim.getBg().getBgNumber()
+                            + " has been " + statusStr + ".",
+                    "BANK_GUARANTEE");
         } catch (Exception e) {
-            logger.error("Failed to send BG claim processed notification for claimId={}: {}", claim.getId(), e.getMessage(), e);
+            logger.error("Failed to send BG claim processed notification for claimId={}: {}", claim.getId(),
+                    e.getMessage(), e);
         }
 
         return result;

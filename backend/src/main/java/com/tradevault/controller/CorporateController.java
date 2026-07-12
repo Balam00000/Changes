@@ -22,6 +22,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/corporates")
+@CrossOrigin(origins = "*")
 public class CorporateController {
 
     private static final Logger logger = LoggerFactory.getLogger(CorporateController.class);
@@ -127,6 +128,9 @@ public class CorporateController {
         if (patch.getCountry() != null) existing.setCountry(patch.getCountry());
         if (patch.getTaxId() != null) existing.setTaxId(patch.getTaxId());
         if (patch.getCreditLimit() != null) existing.setCreditLimit(patch.getCreditLimit());
+        if (patch.getRegistrationNumber() != null) existing.setRegistrationNumber(patch.getRegistrationNumber());
+        if (patch.getIndustry() != null) existing.setIndustry(patch.getIndustry());
+        if (patch.getKycStatus() != null) existing.setKycStatus(patch.getKycStatus());
         if (patch.getStatus() != null) {
             logger.info("Corporate client status change: clientId={}, from='{}' to='{}'", id, existing.getStatus(), patch.getStatus());
             existing.setStatus(patch.getStatus());

@@ -6,15 +6,14 @@ import com.tradevault.repository.UserRepository;
 import com.tradevault.service.TradeAnalyticsService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 import java.security.Principal;
 import java.util.Collections;
 import java.util.Map;
 
 @RestController
 @RequestMapping("/analytics")
+@CrossOrigin(origins = "*")
 public class TradeAnalyticsController {
 
     private final TradeAnalyticsService analyticsService;

@@ -23,6 +23,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/bgs")
+@CrossOrigin(origins = "*")
 public class BankGuaranteeController {
 
     private static final Logger logger = LoggerFactory.getLogger(BankGuaranteeController.class);

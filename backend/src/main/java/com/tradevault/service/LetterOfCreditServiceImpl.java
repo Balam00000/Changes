@@ -90,7 +90,8 @@ public class LetterOfCreditServiceImpl implements LetterOfCreditService {
 
     @Transactional
     public LetterOfCredit createLC(LetterOfCredit lc, Long clientId, Long facilityId, String username) {
-        logger.info("LC creation initiated by user='{}' for clientId={}, facilityId={}", username, clientId, facilityId);
+        logger.info("LC creation initiated by user='{}' for clientId={}, facilityId={}", username, clientId,
+                facilityId);
 
         CorporateClient client = clientRepository.findById(clientId)
                 .orElseThrow(() -> {
@@ -111,9 +112,11 @@ public class LetterOfCreditServiceImpl implements LetterOfCreditService {
 
         // Limit Check
         BigDecimal availableLimit = facility.getLimitAmount().subtract(facility.getUtilizedAmount());
-        logger.debug("Facility limit check: requested={}, available={}, facilityId={}", lc.getAmount(), availableLimit, facilityId);
+        logger.debug("Facility limit check: requested={}, available={}, facilityId={}", lc.getAmount(), availableLimit,
+                facilityId);
         if (lc.getAmount().compareTo(availableLimit) > 0) {
-            logger.warn("Insufficient credit facility limit for LC. Requested={}, Available={}, facilityId={}", lc.getAmount(), availableLimit, facilityId);
+            logger.warn("Insufficient credit facility limit for LC. Requested={}, Available={}, facilityId={}",
+                    lc.getAmount(), availableLimit, facilityId);
             throw new BadRequestException("Insufficient credit facility limit. Available: " + availableLimit + " USD");
         }
 
@@ -123,7 +126,8 @@ public class LetterOfCreditServiceImpl implements LetterOfCreditService {
         lc.setStatus(LetterOfCreditStatus.DRAFT);
 
         if (lc.getLcNumber() == null || lc.getLcNumber().trim().isEmpty()) {
-            lc.setLcNumber("LC-" + LocalDate.now().getYear() + "-" + String.format("%04d", (int)(Math.random() * 9000 + 1000)));
+            lc.setLcNumber("LC-" + LocalDate.now().getYear() + "-"
+                    + String.format("%04d", (int) (Math.random() * 9000 + 1000)));
         }
 
         LetterOfCredit savedLC = lcRepository.save(lc);
@@ -131,7 +135,9 @@ public class LetterOfCreditServiceImpl implements LetterOfCreditService {
                 savedLC.getLcNumber(), savedLC.getAmount(), savedLC.getCurrency(), clientId, username);
 
         auditLogService.log(null, username, "LC_CREATION_DRAFT",
-                "Created LC Draft: " + savedLC.getLcNumber() + " for " + savedLC.getAmount() + " " + savedLC.getCurrency(), null);
+                "Created LC Draft: " + savedLC.getLcNumber() + " for " + savedLC.getAmount() + " "
+                        + savedLC.getCurrency(),
+                null);
 
         // Sanctions screening trigger
         logger.info("Triggering sanctions screening for LC applicant='{}' and beneficiary='{}'",
@@ -154,20 +160,26 @@ public class LetterOfCreditServiceImpl implements LetterOfCreditService {
         boolean hasComplianceHold = !sanctionsScreeningRepository
                 .findByTransactionIdAndStatus(lc.getLcNumber(), SanctionsScreeningStatus.FLAGGED).isEmpty();
         if (hasComplianceHold) {
-            logger.warn("COMPLIANCE HOLD: Status update blocked for LC='{}', user='{}'. Unresolved FLAGGED screening exists.",
+            logger.warn(
+                    "COMPLIANCE HOLD: Status update blocked for LC='{}', user='{}'. Unresolved FLAGGED screening exists.",
                     lc.getLcNumber(), username);
             auditLogService.log(null, username, "COMPLIANCE_HOLD_BLOCKED",
-                    "Blocked status update on LC " + lc.getLcNumber() + " — open compliance hold (FLAGGED screening). Resolve via Compliance module first.", null);
+                    "Blocked status update on LC " + lc.getLcNumber()
+                            + " — open compliance hold (FLAGGED screening). Resolve via Compliance module first.",
+                    null);
             throw new IllegalStateException(
-                    "COMPLIANCE_HOLD: Letter of Credit '" + lc.getLcNumber() + "' has an unresolved sanctions screening flag. " +
-                    "A Compliance Manager must clear or block this entity before status can be advanced.");
+                    "COMPLIANCE_HOLD: Letter of Credit '" + lc.getLcNumber()
+                            + "' has an unresolved sanctions screening flag. " +
+                            "A Compliance Manager must clear or block this entity before status can be advanced.");
         }
 
         lc.setStatus(status);
 
         // Facility utilization on ACTIVE transition
-        if (status == LetterOfCreditStatus.ACTIVE && oldStatus != LetterOfCreditStatus.ACTIVE && oldStatus != LetterOfCreditStatus.AMENDED) {
-            logger.info("LC transitioning to ACTIVE — blocking facility limit. lcNumber='{}', amount={}", lc.getLcNumber(), lc.getAmount());
+        if (status == LetterOfCreditStatus.ACTIVE && oldStatus != LetterOfCreditStatus.ACTIVE
+                && oldStatus != LetterOfCreditStatus.AMENDED) {
+            logger.info("LC transitioning to ACTIVE — blocking facility limit. lcNumber='{}', amount={}",
+                    lc.getLcNumber(), lc.getAmount());
             CreditFacility facility = lc.getCreditFacility();
             BigDecimal available = facility.getLimitAmount().subtract(facility.getUtilizedAmount());
             if (lc.getAmount().compareTo(available) > 0) {
@@ -177,15 +189,16 @@ public class LetterOfCreditServiceImpl implements LetterOfCreditService {
             }
             facility.setUtilizedAmount(facility.getUtilizedAmount().add(lc.getAmount()));
             facilityRepository.save(facility);
-            logger.info("Facility limit updated: facilityId={}, newUtilized={}", facility.getId(), facility.getUtilizedAmount());
+            logger.info("Facility limit updated: facilityId={}, newUtilized={}", facility.getId(),
+                    facility.getUtilizedAmount());
 
             notificationRepository.save(new Notification(
                     lc.getClient().getId(),
                     "Letter of Credit Active",
                     "Your Letter of Credit " + lc.getLcNumber() + " is now ACTIVE.",
-                    "INFO"
-            ));
-            logger.debug("Activation notification sent to clientId={} for LC='{}'", lc.getClient().getId(), lc.getLcNumber());
+                    "INFO"));
+            logger.debug("Activation notification sent to clientId={} for LC='{}'", lc.getClient().getId(),
+                    lc.getLcNumber());
         }
 
         LetterOfCredit updated = lcRepository.save(lc);
@@ -200,8 +213,10 @@ public class LetterOfCreditServiceImpl implements LetterOfCreditService {
     // ─── Amendment Logic ─────────────────────────────────────────────────────
 
     @Transactional
-    public LCAmendment requestAmendment(Long lcId, BigDecimal newAmount, LocalDate newExpiryDate, String justification, String username) {
-        logger.info("LC amendment requested by user='{}': lcId={}, newAmount={}, newExpiry={}", username, lcId, newAmount, newExpiryDate);
+    public LCAmendment requestAmendment(Long lcId, BigDecimal newAmount, LocalDate newExpiryDate, String justification,
+            String username) {
+        logger.info("LC amendment requested by user='{}': lcId={}, newAmount={}, newExpiry={}", username, lcId,
+                newAmount, newExpiryDate);
         LetterOfCredit lc = getLCById(lcId);
 
         LCAmendment amendment = new LCAmendment();
@@ -226,7 +241,8 @@ public class LetterOfCreditServiceImpl implements LetterOfCreditService {
 
     @Transactional
     public LCAmendment processAmendment(Long amendmentId, String status, String username) {
-        logger.info("Processing LC amendment amendmentId={} with status='{}' by user='{}'", amendmentId, status, username);
+        logger.info("Processing LC amendment amendmentId={} with status='{}' by user='{}'", amendmentId, status,
+                username);
         LCAmendment amendment = amendmentRepository.findById(amendmentId)
                 .orElseThrow(() -> {
                     logger.warn("Amendment not found: amendmentId={}", amendmentId);
@@ -246,32 +262,43 @@ public class LetterOfCreditServiceImpl implements LetterOfCreditService {
                 CreditFacility facility = lc.getCreditFacility();
                 BigDecimal available = facility.getLimitAmount().subtract(facility.getUtilizedAmount());
                 if (diff.compareTo(available) > 0) {
-                    logger.warn("Insufficient facility limit for amendment increase. required={}, available={}, facilityId={}",
+                    logger.warn(
+                            "Insufficient facility limit for amendment increase. required={}, available={}, facilityId={}",
                             diff, available, facility.getId());
-                    throw new BadRequestException("Cannot approve amendment: Insufficient facility limit for the increase of " + diff + " USD");
+                    throw new BadRequestException(
+                            "Cannot approve amendment: Insufficient facility limit for the increase of " + diff
+                                    + " USD");
                 }
                 facility.setUtilizedAmount(facility.getUtilizedAmount().add(diff));
                 facilityRepository.save(facility);
-                logger.info("Facility utilized amount increased by {} for amendment approval. facilityId={}", diff, facility.getId());
+                logger.info("Facility utilized amount increased by {} for amendment approval. facilityId={}", diff,
+                        facility.getId());
             } else if (diff.compareTo(BigDecimal.ZERO) < 0) {
                 CreditFacility facility = lc.getCreditFacility();
                 facility.setUtilizedAmount(facility.getUtilizedAmount().add(diff)); // diff is negative
                 facilityRepository.save(facility);
-                logger.info("Facility utilized amount decreased by {} for amendment approval. facilityId={}", diff.abs(), facility.getId());
+                logger.info("Facility utilized amount decreased by {} for amendment approval. facilityId={}",
+                        diff.abs(), facility.getId());
             }
 
             lc.setAmount(amendment.getNewAmount());
             lc.setExpiryDate(amendment.getNewExpiryDate());
             lc.setStatus(LetterOfCreditStatus.AMENDED);
             lcRepository.save(lc);
-            logger.info("LC amended successfully: lcNumber='{}', newAmount={}, newExpiry={}", lc.getLcNumber(), lc.getAmount(), lc.getExpiryDate());
+            logger.info("LC amended successfully: lcNumber='{}', newAmount={}, newExpiry={}", lc.getLcNumber(),
+                    lc.getAmount(), lc.getExpiryDate());
 
             auditLogService.log(null, username, "LC_AMENDMENT_APPROVED",
-                    "Approved Amendment #" + amendment.getAmendmentNumber() + " for LC: " + lc.getLcNumber() + ". New Amount: " + lc.getAmount(), null);
+                    "Approved Amendment #" + amendment.getAmendmentNumber() + " for LC: " + lc.getLcNumber()
+                            + ". New Amount: " + lc.getAmount(),
+                    null);
         } else {
-            logger.info("LC amendment rejected: amendmentId={}, lcNumber='{}'", amendmentId, amendment.getLc().getLcNumber());
+            logger.info("LC amendment rejected: amendmentId={}, lcNumber='{}'", amendmentId,
+                    amendment.getLc().getLcNumber());
             auditLogService.log(null, username, "LC_AMENDMENT_REJECTED",
-                    "Rejected Amendment #" + amendment.getAmendmentNumber() + " for LC: " + amendment.getLc().getLcNumber(), null);
+                    "Rejected Amendment #" + amendment.getAmendmentNumber() + " for LC: "
+                            + amendment.getLc().getLcNumber(),
+                    null);
         }
 
         return saved;
@@ -297,7 +324,8 @@ public class LetterOfCreditServiceImpl implements LetterOfCreditService {
         boolean hasInvoice = documents.toUpperCase().contains("INVOICE");
         if (!hasBillOfLading || !hasInvoice) {
             drawing.setStatus(LCDrawingStatus.DISCREPANT);
-            drawing.setDiscrepancyNotes("Missing required document: Bill of Lading or Commercial Invoice in the presentation.");
+            drawing.setDiscrepancyNotes(
+                    "Missing required document: Bill of Lading or Commercial Invoice in the presentation.");
             logger.warn("Drawing discrepancy detected for LC='{}': hasBillOfLading={}, hasInvoice={}",
                     lc.getLcNumber(), hasBillOfLading, hasInvoice);
         } else {
@@ -341,7 +369,8 @@ public class LetterOfCreditServiceImpl implements LetterOfCreditService {
                     lc.getLcNumber(), drawing.getDrawingRef());
 
             auditLogService.log(null, username, "LC_DRAWING_PAID",
-                    "Paid drawing " + drawing.getDrawingRef() + " of " + drawing.getAmount() + " USD. Released limit.", null);
+                    "Paid drawing " + drawing.getDrawingRef() + " of " + drawing.getAmount() + " USD. Released limit.",
+                    null);
         }
 
         LCDrawing result = drawingRepository.save(drawing);

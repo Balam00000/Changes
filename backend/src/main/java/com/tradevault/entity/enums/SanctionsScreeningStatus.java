@@ -7,9 +7,5 @@ public enum SanctionsScreeningStatus {
     CLEAR,
     POTENTIAL_MATCH,
     CONFIRMED,
-    FALSE_POSITIVE,
-    Clear,
-    PotentialMatch,
-    Confirmed,
-    FalsePositive
+    FALSE_POSITIVE
 }

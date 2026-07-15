@@ -1,11 +1,12 @@
 import React, { useState, useEffect, FormEvent } from 'react';
 import { useAuth } from '../context/AuthContext';
 import api from '../api/axios';
+import toast from 'react-hot-toast';
 import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  FileText, Plus, Search, Filter, RefreshCw, X, 
+import {
+  FileText, Plus, Search, RefreshCw, X,
   CheckCircle, AlertTriangle, ArrowRight, Eye,
-  Ship, Landmark, ShieldCheck
+  Ship, Landmark, ShieldCheck, Lock
 } from 'lucide-react';
 
 export default function LCManagement() {
@@ -139,35 +140,46 @@ export default function LCManagement() {
     e.preventDefault();
     try {
       if (isClient && !corporateClientId) {
-        alert('Your account has not been mapped to a corporate client yet. Please ask your administrator to assign your corporate client in User Control.');
+        toast.error('Your account has not been mapped to a corporate client yet. Please ask your administrator to assign your corporate client in User Control.');
         return;
       }
       if (facilities.length === 0) {
-        alert('No active Letter of Credit Facility found for your account. Please contact your Relationship Manager to set up a credit facility.');
+        toast.error('No active Letter of Credit Facility found for your account. Please contact your Relationship Manager to set up a credit facility.');
         return;
       }
       const selectedFacility = facilities.find(f => f.id === parseInt(newLc.creditFacilityId)) || facilities[0];
       const clientId = corporateClientId || selectedFacility?.client?.id;
       const facilityId = selectedFacility?.id;
-      
+
       if (!clientId || !facilityId) {
-        alert('Unable to determine corporate client or credit facility. Please contact your administrator.');
+        toast.error('Unable to determine corporate client or credit facility. Please contact your administrator.');
         return;
       }
 
+      // POST /lcs expects clientId & facilityId as @RequestParam and a LetterOfCredit entity body.
+      // Send only real entity fields (creditFacilityId is a UI-only field, passed as a query param).
       const payload = {
-        ...newLc,
-        applicantName: selectedFacility?.client?.companyName || newLc.applicantName
+        lcType: newLc.lcType,
+        amount: parseFloat(newLc.amount),
+        currency: newLc.currency,
+        applicantName: selectedFacility?.client?.companyName || newLc.applicantName,
+        beneficiaryName: newLc.beneficiaryName,
+        expiryDate: newLc.expiryDate,
+        tolerancePercentage: newLc.tolerancePercentage,
+        portOfLoading: newLc.portOfLoading,
+        portOfDischarge: newLc.portOfDischarge,
+        latestShipmentDate: newLc.latestShipmentDate
       };
 
       const res = await api.post(`/lcs?clientId=${clientId}&facilityId=${facilityId}`, payload);
       setLcs(prev => [res.data.data, ...prev]);
       setShowCreateModal(false);
       resetCreateForm();
+      toast.success(`Letter of Credit draft ${res.data.data?.lcNumber || ''} created.`);
       fetchLcs();
     } catch (e: any) {
       console.error(e);
-      alert(e.response?.data?.message || 'Error creating LC application');
+      toast.error(e.response?.data?.message || 'Error creating LC application');
     }
   };
 
@@ -178,40 +190,53 @@ export default function LCManagement() {
       if (selectedLc?.id === lcId) {
         setSelectedLc(res.data.data);
       }
+      toast.success(`Letter of Credit status updated to ${newStatus}.`);
       fetchLcs();
     } catch (e: any) {
       console.error(e);
-      alert(e.response?.data?.message || 'Error updating LC status');
+      toast.error(e.response?.data?.message || 'Error updating LC status');
+    }
+  };
+
+  // PUT /lcs/{id}/close — manual closure (OPERATIONS/ADMIN). No request body.
+  const handleCloseLc = async (lcId: number) => {
+    try {
+      const res = await api.put(`/lcs/${lcId}/close`);
+      setLcs(prev => prev.map(item => item.id === lcId ? res.data.data : item));
+      if (selectedLc?.id === lcId) {
+        setSelectedLc(res.data.data);
+      }
+      toast.success('Letter of Credit closed successfully.');
+      fetchLcs();
+    } catch (e: any) {
+      console.error(e);
+      toast.error(e.response?.data?.message || 'Failed to close Letter of Credit');
     }
   };
 
   const handleAmendSubmit = async (e: FormEvent) => {
     e.preventDefault();
     try {
+      // POST /lcs/{id}/amendments reads only newAmount, newExpiryDate, justification.
       await api.post(`/lcs/${selectedLc.id}/amendments`, {
-        lcId: selectedLc.id,
-        amendmentNumber: 1,
-        previousAmount: selectedLc.amount,
         newAmount: parseFloat(amendment.newAmount),
-        previousExpiryDate: selectedLc.expiryDate,
         newExpiryDate: amendment.newExpiryDate,
-        justification: amendment.justification,
-        createdBy: user?.username
+        justification: amendment.justification
       });
-      alert('LC Amendment request submitted successfully for review!');
+      toast.success('LC amendment request submitted for review.');
       setShowAmendModal(false);
       fetchAmendmentsAndDrawings(selectedLc.id);
       fetchLcs();
     } catch (e: any) {
       console.error(e);
-      alert(e.response?.data?.message || 'Failed to submit amendment');
+      toast.error(e.response?.data?.message || 'Failed to submit amendment');
     }
   };
 
   const handleProcessAmendment = async (amendmentId: number, newStatus: string) => {
     try {
       await api.put(`/lcs/amendments/${amendmentId}`, { status: newStatus });
-      alert(`Amendment ${newStatus.toLowerCase()} successfully.`);
+      toast.success(`Amendment ${newStatus.toLowerCase()} successfully.`);
       if (selectedLc) {
         const res = await api.get(`/lcs/${selectedLc.id}`);
         setSelectedLc(res.data.data);
@@ -220,7 +245,7 @@ export default function LCManagement() {
       fetchLcs();
     } catch (e: any) {
       console.error(e);
-      alert(e.response?.data?.message || 'Failed to process amendment');
+      toast.error(e.response?.data?.message || 'Failed to process amendment');
     }
   };
 
@@ -230,7 +255,7 @@ export default function LCManagement() {
         status: newStatus,
         discrepancyNotes: newStatus === 'REJECTED' ? 'Rejected by operations desk.' : 'Approved and paid.'
       });
-      alert(`Drawing ${newStatus === 'PAID' ? 'paid' : 'rejected'} successfully.`);
+      toast.success(`Drawing ${newStatus === 'PAID' ? 'paid' : 'rejected'} successfully.`);
       if (selectedLc) {
         const res = await api.get(`/lcs/${selectedLc.id}`);
         setSelectedLc(res.data.data);
@@ -239,7 +264,7 @@ export default function LCManagement() {
       fetchLcs();
     } catch (e: any) {
       console.error(e);
-      alert(e.response?.data?.message || 'Failed to process drawing');
+      toast.error(e.response?.data?.message || 'Failed to process drawing');
     }
   };
 
@@ -266,21 +291,24 @@ export default function LCManagement() {
   const handleDrawSubmit = async (e: FormEvent) => {
     e.preventDefault();
     try {
-      await api.post(`/lcs/${selectedLc.id}/drawings`, {
-        lcId: selectedLc.id,
-        drawingRef: drawing.drawingRef,
+      // POST /lcs/{id}/drawings reads only amount & documentsPresented; the server
+      // assigns the drawing ref, presentation date and runs its own discrepancy check.
+      const res = await api.post(`/lcs/${selectedLc.id}/drawings`, {
         amount: parseFloat(drawing.amount),
-        currency: 'USD',
-        presentationDate: new Date().toISOString().split('T')[0],
-        documentsPresented: drawing.documentsPresented,
-        discrepancyNotes: drawing.discrepancyNotes,
-        status: discrepancyAlert ? 'DISCREPANT' : 'PENDING_REVIEW'
+        documentsPresented: drawing.documentsPresented
       });
-      alert(discrepancyAlert ? 'Drawing submitted as DISCREPANT. Operations review required.' : 'Drawing presented cleanly.');
+      const created = res.data.data;
+      if (created?.status === 'DISCREPANT') {
+        toast.error('Drawing submitted as DISCREPANT. Operations review required.');
+      } else {
+        toast.success('Drawing presented successfully.');
+      }
       setShowDrawModal(false);
+      fetchAmendmentsAndDrawings(selectedLc.id);
       fetchLcs();
     } catch (e: any) {
       console.error(e);
+      toast.error(e.response?.data?.message || 'Failed to present drawing');
     }
   };
 
@@ -308,6 +336,7 @@ export default function LCManagement() {
       IN_REVIEW: 'bg-amber-500/10 text-amber-500 border border-amber-500/20',
       APPROVED: 'bg-blue-500/10 text-blue-500 border border-blue-500/20',
       ACTIVE: 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 badge-pulse',
+      REJECTED: 'bg-rose-500/10 text-rose-500 border border-rose-500/20',
       AMENDED: 'bg-purple-500/10 text-purple-500 border border-purple-500/20',
       DRAWN: 'bg-teal-500/10 text-teal-500 border border-teal-500/20',
       EXPIRED: 'bg-rose-500/10 text-rose-500 border border-rose-500/20',
@@ -395,10 +424,12 @@ export default function LCManagement() {
           <option value="DRAFT">DRAFT</option>
           <option value="IN_REVIEW">IN_REVIEW</option>
           <option value="APPROVED">APPROVED</option>
+          <option value="REJECTED">REJECTED</option>
           <option value="ACTIVE">ACTIVE</option>
           <option value="AMENDED">AMENDED</option>
           <option value="DRAWN">DRAWN</option>
           <option value="EXPIRED">EXPIRED</option>
+          <option value="CLOSED">CLOSED</option>
         </select>
 
         <select
@@ -582,17 +613,32 @@ export default function LCManagement() {
                       </div>
                     )}
 
-                    {(isRM || isAdmin) && selectedLc.status === 'APPROVED' && (
+                    {(isOps || isRM || isAdmin) && selectedLc.status === 'APPROVED' && (
                       <div className="space-y-2">
                         <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 text-[10px] font-semibold flex gap-2 items-start">
                           <Landmark className="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />
                           <span>Verify credit facility limits and activate the LC for client use.</span>
                         </div>
-                        <button 
+                        <button
                           onClick={() => handleStatusUpdate(selectedLc.id, 'ACTIVE')}
                           className="w-full px-3.5 py-2.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-white font-bold text-xs transition-colors"
                         >
                           Clear Facility Limit &amp; Activate LC
+                        </button>
+                      </div>
+                    )}
+
+                    {(isOps || isAdmin) && ['APPROVED', 'ACTIVE', 'AMENDED', 'DRAWN', 'EXPIRED'].includes(selectedLc.status) && (
+                      <div className="space-y-2">
+                        <div className="p-3 rounded-xl bg-slate-500/10 border border-slate-500/20 text-slate-500 dark:text-slate-400 text-[10px] font-semibold flex gap-2 items-start">
+                          <Lock className="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />
+                          <span>Manually close this LC and release any remaining facility limit. Outstanding drawings must be settled first.</span>
+                        </div>
+                        <button
+                          onClick={() => handleCloseLc(selectedLc.id)}
+                          className="w-full px-3.5 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-800 text-white font-bold text-xs transition-colors flex items-center justify-center gap-2"
+                        >
+                          <Lock className="h-3.5 w-3.5" /> Close Letter of Credit
                         </button>
                       </div>
                     )}
@@ -604,7 +650,7 @@ export default function LCManagement() {
                 <div className="space-y-4">
                   <div className="flex justify-between items-center border-b dark:border-slate-800 pb-2">
                     <h4 className="font-bold text-xs uppercase tracking-wider text-slate-400">Amendment Records</h4>
-                    {isClient && selectedLc.status === 'ACTIVE' && (
+                    {isClient && (selectedLc.status === 'APPROVED' || selectedLc.status === 'ACTIVE') && (
                       <button
                         onClick={() => {
                           setAmendment({

@@ -2,7 +2,6 @@ import React, { useState, FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ShieldCheck, AlertCircle, ArrowLeft, Send, CheckCircle2 } from 'lucide-react';
-import api from '../api/axios';
 
 export default function ForgotPassword() {
   const [email, setEmail] = useState('');
@@ -10,6 +9,10 @@ export default function ForgotPassword() {
   const [errorMsg, setErrorMsg] = useState('');
   const [loading, setLoading] = useState(false);
 
+  // NOTE: the backend does not expose a self-service password reset endpoint.
+  // This flow is intentionally client-only/informational: it validates the email
+  // format and instructs the user to contact their administrator, rather than
+  // calling a non-existent endpoint that would always error.
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!email) {
@@ -19,16 +22,12 @@ export default function ForgotPassword() {
 
     setLoading(true);
     setErrorMsg('');
-    
-    try {
-      await api.post('/auth/forgot-password', { email });
+
+    // Brief simulated delay for UX consistency, then show the informational panel.
+    setTimeout(() => {
       setLoading(false);
       setSuccess(true);
-    } catch (err: any) {
-      console.error(err);
-      setErrorMsg(err.response?.data?.message || 'Password reset request failed.');
-      setLoading(false);
-    }
+    }, 600);
   };
 
   return (
@@ -56,9 +55,9 @@ export default function ForgotPassword() {
         {success ? (
           <div className="py-8 flex flex-col items-center justify-center text-center space-y-4">
             <CheckCircle2 className="h-14 w-14 text-emerald-500 animate-bounce" />
-            <h3 className="text-lg font-bold">Recovery Token Dispatched</h3>
+            <h3 className="text-lg font-bold">Recovery Request Received</h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xs leading-relaxed">
-              We have dispatched a cryptographic password reset token to <strong>{email}</strong>. Check your corporate mailbox and follow instructions to decrypt your access credential.
+              If <strong>{email}</strong> matches a registered corporate account, your system administrator will assist with resetting your access credential. Please contact your administrator to complete the recovery process.
             </p>
           </div>
         ) : (

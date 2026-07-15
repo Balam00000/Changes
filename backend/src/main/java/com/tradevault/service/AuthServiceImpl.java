@@ -65,7 +65,7 @@ public class AuthServiceImpl implements AuthService {
         }
 
         SecurityContextHolder.getContext().setAuthentication(authentication);
-        String jwt = tokenProvider.generateToken(authentication);
+        String jwt = tokenProvider.generateToken(user.getUsername(), user.getRole(), user.getId(), user.getEmail());
 
         Long clientId = user.getCorporateClient() != null ? user.getCorporateClient().getId() : null;
 
@@ -214,7 +214,7 @@ public class AuthServiceImpl implements AuthService {
                 "User updated their profile credentials", null);
         logger.info("Profile update completed for username='{}'", user.getUsername());
 
-        String jwt = tokenProvider.generateToken(user.getUsername(), user.getRole());
+        String jwt = tokenProvider.generateToken(user.getUsername(), user.getRole(), user.getId(), user.getEmail());
         Long clientId = user.getCorporateClient() != null ? user.getCorporateClient().getId() : null;
         return new AuthResponse(
                 jwt,

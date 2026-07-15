@@ -7,8 +7,5 @@ public enum ScreeningEntityType {
     APPLICANT,
     DRAWER,
     DRAWEE,
-    BANK,
-    Client,
-    Beneficiary,
-    Counterparty
+    BANK
 }

@@ -7,10 +7,5 @@ public enum LCDrawingStatus {
     PAID,
     REJECTED,
     PRESENTED,
-    ACCEPTED,
-    Presented,
-    Accepted,
-    Discrepant,
-    Paid,
-    Rejected
+    ACCEPTED
 }

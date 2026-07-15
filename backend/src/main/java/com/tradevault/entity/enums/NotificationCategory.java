@@ -9,7 +9,5 @@ public enum NotificationCategory {
     INFO,
     WARNING,
     ALERT,
-    APPROVAL,
-    BankGuarantee,
-    ExportBill
+    APPROVAL
 }

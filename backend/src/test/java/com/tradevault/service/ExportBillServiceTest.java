@@ -60,6 +60,7 @@ public class ExportBillServiceTest {
         bill.setBillNumber("EXP-BILL-100");
         bill.setAmount(new BigDecimal("50000.00"));
         bill.setStatus(ExportBillStatus.INITIATED);
+        bill.setDrawerName("Local Drawer");
         bill.setDraweeName("Overseas Drawee");
         bill.setMaturityDate(LocalDate.now().plusDays(30));
         bill.setCollectionBank("Global Bank");
@@ -82,7 +83,9 @@ public class ExportBillServiceTest {
 
         assertNotNull(created);
         assertEquals(ExportBillStatus.INITIATED, created.getStatus());
-        verify(sanctionsScreeningService).screenEntity("Overseas Drawee", "DRAWER", "EXPORT_BILL", created.getBillNumber());
+        // Both parties are screened under their correct entity types
+        verify(sanctionsScreeningService).screenEntity("Local Drawer", "DRAWER", "EXPORT_BILL", created.getBillNumber());
+        verify(sanctionsScreeningService).screenEntity("Overseas Drawee", "DRAWEE", "EXPORT_BILL", created.getBillNumber());
         verify(auditLogService).log(isNull(), eq("testuser"), eq("EXPORT_BILL_CREATED"), anyString(), isNull());
     }
 
@@ -133,6 +136,8 @@ public class ExportBillServiceTest {
 
     @Test
     void updateInstructionStatus_success() {
+        // ACKNOWLEDGED_BY_BANK -> SETTLED is the valid transition (PENDING cannot jump straight to SETTLED)
+        instruction.setStatus(CollectionInstructionStatus.ACKNOWLEDGED_BY_BANK);
         when(instructionRepository.findById(20L)).thenReturn(Optional.of(instruction));
         when(sanctionsScreeningRepository.findByTransactionIdAndStatus("COL-INST-200", SanctionsScreeningStatus.FLAGGED))
                 .thenReturn(Collections.emptyList());

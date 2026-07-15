@@ -7,10 +7,5 @@ public enum BGClaimStatus {
     RECEIVED,
     UNDER_REVIEW,
     HONOURED,
-    DISPUTED,
-    Received,
-    UnderReview,
-    Honoured,
-    Rejected,
-    Disputed
+    DISPUTED
 }

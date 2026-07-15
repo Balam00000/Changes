@@ -7,10 +7,5 @@ public enum ComplianceCaseStatus {
     RESOLVED_CLEARED,
     RESOLVED_BLOCKED,
     CLEARED,
-    REPORTED,
-    Open,
-    UnderInvestigation,
-    Cleared,
-    Escalated,
-    Reported
+    REPORTED
 }

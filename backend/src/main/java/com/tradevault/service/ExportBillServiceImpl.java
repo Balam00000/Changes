@@ -5,7 +5,9 @@ import com.tradevault.entity.enums.ExportBillStatus;
 import com.tradevault.entity.enums.ExportBillType;
 import com.tradevault.entity.enums.CollectionInstructionStatus;
 import com.tradevault.entity.enums.CollectionInstructionType;
+import com.tradevault.entity.enums.LetterOfCreditStatus;
 import com.tradevault.entity.enums.SanctionsScreeningStatus;
+import com.tradevault.exception.BadRequestException;
 import com.tradevault.exception.ResourceNotFoundException;
 import com.tradevault.repository.*;
 import org.slf4j.Logger;
@@ -14,7 +16,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 
 @Service
 public class ExportBillServiceImpl implements ExportBillService {
@@ -24,23 +30,32 @@ public class ExportBillServiceImpl implements ExportBillService {
     private final ExportBillRepository billRepository;
     private final CollectionInstructionRepository instructionRepository;
     private final CorporateClientRepository clientRepository;
+    private final LetterOfCreditRepository lcRepository;
+    private final BillPaymentRepository billPaymentRepository;
     private final AuditLogService auditLogService;
     private final SanctionsScreeningService sanctionsScreeningService;
     private final SanctionsScreeningRepository sanctionsScreeningRepository;
+    private final NotificationService notificationService;
 
     public ExportBillServiceImpl(
             ExportBillRepository billRepository,
             CollectionInstructionRepository instructionRepository,
             CorporateClientRepository clientRepository,
+            LetterOfCreditRepository lcRepository,
+            BillPaymentRepository billPaymentRepository,
             AuditLogService auditLogService,
             SanctionsScreeningService sanctionsScreeningService,
-            SanctionsScreeningRepository sanctionsScreeningRepository) {
+            SanctionsScreeningRepository sanctionsScreeningRepository,
+            NotificationService notificationService) {
         this.billRepository = billRepository;
         this.instructionRepository = instructionRepository;
         this.clientRepository = clientRepository;
+        this.lcRepository = lcRepository;
+        this.billPaymentRepository = billPaymentRepository;
         this.auditLogService = auditLogService;
         this.sanctionsScreeningService = sanctionsScreeningService;
         this.sanctionsScreeningRepository = sanctionsScreeningRepository;
+        this.notificationService = notificationService;
     }
 
     // ─── Export Bill Read Operations ─────────────────────────────────────────
@@ -88,7 +103,27 @@ public class ExportBillServiceImpl implements ExportBillService {
                 });
 
         bill.setClient(client);
+
+        // BILL-001: if the bill references an LC, it must exist and be ACTIVE
+        if (bill.getLc() != null && bill.getLc().getId() != null) {
+            LetterOfCredit lc = lcRepository.findById(bill.getLc().getId())
+                    .orElseThrow(() -> {
+                        logger.error("Referenced LC not found for bill creation: lcId={}", bill.getLc().getId());
+                        return new BadRequestException("Referenced Letter of Credit not found");
+                    });
+            if (lc.getStatus() != LetterOfCreditStatus.ACTIVE) {
+                logger.warn("Referenced LC '{}' is not ACTIVE (status={}); rejecting bill creation",
+                        lc.getLcNumber(), lc.getStatus());
+                throw new BadRequestException(
+                        "Referenced Letter of Credit '" + lc.getLcNumber() + "' must be ACTIVE. Current status: " + lc.getStatus());
+            }
+            bill.setLc(lc);
+        }
+
         bill.setStatus(ExportBillStatus.INITIATED);
+        if (bill.getPaidAmount() == null) {
+            bill.setPaidAmount(BigDecimal.ZERO);
+        }
         bill.setTrackingStatus("DOCUMENTS_PREPARED");
 
         if (bill.getBillNumber() == null || bill.getBillNumber().trim().isEmpty()) {
@@ -102,9 +137,11 @@ public class ExportBillServiceImpl implements ExportBillService {
         auditLogService.log(null, username, "EXPORT_BILL_CREATED",
                 "Created export bill: " + saved.getBillNumber() + " for " + saved.getAmount(), null);
 
-        // Sanctions screening for drawee
-        logger.info("Triggering sanctions screening for export bill drawee='{}'", bill.getDraweeName());
-        sanctionsScreeningService.screenEntity(bill.getDraweeName(), "DRAWER", "EXPORT_BILL", saved.getBillNumber());
+        // Sanctions screening for both parties: drawer and drawee (BILL-001)
+        logger.info("Triggering sanctions screening for export bill drawer='{}' and drawee='{}'",
+                bill.getDrawerName(), bill.getDraweeName());
+        sanctionsScreeningService.screenEntity(bill.getDrawerName(), "DRAWER", "EXPORT_BILL", saved.getBillNumber());
+        sanctionsScreeningService.screenEntity(bill.getDraweeName(), "DRAWEE", "EXPORT_BILL", saved.getBillNumber());
 
         return saved;
     }
@@ -130,6 +167,7 @@ public class ExportBillServiceImpl implements ExportBillService {
         }
 
         ExportBillStatus oldStatus = bill.getStatus();
+        validateBillTransition(oldStatus, status, bill.getBillNumber(), username);
         bill.setStatus(status);
         if (trackingStatus != null) {
             bill.setTrackingStatus(trackingStatus);
@@ -226,6 +264,7 @@ public class ExportBillServiceImpl implements ExportBillService {
         }
 
         CollectionInstructionStatus oldStatus = instruction.getStatus();
+        validateInstructionTransition(oldStatus, status, instruction.getInstructionRef(), username);
         instruction.setStatus(status);
 
         CollectionInstruction saved = instructionRepository.save(instruction);
@@ -234,6 +273,212 @@ public class ExportBillServiceImpl implements ExportBillService {
         auditLogService.log(null, username, "COLLECTION_INSTRUCTION_UPDATE",
                 "Updated collection instruction " + instruction.getInstructionRef() + " status to: " + status, null);
 
+        // BILL-002: when a collection instruction settles, propagate PAID to the parent export bill
+        if (status == CollectionInstructionStatus.SETTLED && instruction.getExportBill() != null) {
+            ExportBill parentBill = instruction.getExportBill();
+            ExportBillStatus previousBillStatus = parentBill.getStatus();
+            parentBill.setStatus(ExportBillStatus.PAID);
+            billRepository.save(parentBill);
+            logger.info("BILL-002: Parent Export Bill '{}' marked PAID (from '{}') due to settled instruction '{}'",
+                    parentBill.getBillNumber(), previousBillStatus, instruction.getInstructionRef());
+            auditLogService.log(null, username, "EXPORT_BILL_SETTLED_VIA_COLLECTION",
+                    "Export bill " + parentBill.getBillNumber() + " set to PAID following settlement of collection instruction "
+                            + instruction.getInstructionRef(), null);
+        }
+
         return saved;
+    }
+
+    // ─── Payment & Settlement (BILL-003) ──────────────────────────────────────
+
+    @Transactional
+    public BillPayment recordPayment(Long billId, BigDecimal paymentAmount, LocalDate paymentDate,
+                                     String paymentReference, String username) {
+        logger.info("Bill payment recording requested by user='{}': billId={}, amount={}", username, billId, paymentAmount);
+        ExportBill bill = getBillById(billId);
+
+        if (paymentAmount == null || paymentAmount.compareTo(BigDecimal.ZERO) <= 0) {
+            logger.warn("Invalid payment amount {} for billId={}", paymentAmount, billId);
+            throw new BadRequestException("Payment amount must be greater than zero");
+        }
+
+        BigDecimal outstanding = bill.getOutstandingAmount();
+        if (paymentAmount.compareTo(outstanding) > 0) {
+            logger.warn("Payment amount {} exceeds outstanding {} for bill='{}'", paymentAmount, outstanding, bill.getBillNumber());
+            throw new BadRequestException(
+                    "Payment amount " + paymentAmount + " exceeds outstanding balance " + outstanding
+                            + " for bill " + bill.getBillNumber());
+        }
+
+        BigDecimal currentPaid = bill.getPaidAmount() == null ? BigDecimal.ZERO : bill.getPaidAmount();
+        BigDecimal newPaid = currentPaid.add(paymentAmount);
+        bill.setPaidAmount(newPaid);
+
+        String settlementType;
+        if (newPaid.compareTo(bill.getAmount()) >= 0) {
+            bill.setStatus(ExportBillStatus.PAID);
+            settlementType = "FULL";
+        } else {
+            bill.setStatus(ExportBillStatus.PARTIALLY_PAID);
+            settlementType = "PARTIAL";
+        }
+
+        BillPayment payment = new BillPayment();
+        payment.setExportBill(bill);
+        payment.setPaymentAmount(paymentAmount);
+        payment.setPaymentDate(paymentDate != null ? paymentDate : LocalDate.now());
+        payment.setPaymentReference(paymentReference);
+        payment.setSettlementType(settlementType);
+
+        BillPayment savedPayment = billPaymentRepository.save(payment);
+        billRepository.save(bill);
+
+        logger.info("Bill payment recorded: billNumber='{}', amount={}, paidTotal={}, settlementType='{}', newStatus='{}', by user='{}'",
+                bill.getBillNumber(), paymentAmount, newPaid, settlementType, bill.getStatus(), username);
+        auditLogService.log(null, username, "EXPORT_BILL_PAYMENT_RECORDED",
+                "Recorded " + settlementType + " payment of " + paymentAmount + " " + bill.getCurrency()
+                        + " on export bill " + bill.getBillNumber() + " (paid total " + newPaid + " of " + bill.getAmount() + ")", null);
+
+        return savedPayment;
+    }
+
+    public List<BillPayment> getPaymentsByBillId(Long billId) {
+        logger.debug("Fetching payments for billId={}", billId);
+        List<BillPayment> payments = billPaymentRepository.findByExportBillId(billId);
+        logger.info("Retrieved {} payments for billId={}", payments.size(), billId);
+        return payments;
+    }
+
+    // ─── Overdue Detection (BILL-004) ─────────────────────────────────────────
+
+    @Transactional
+    public int markOverdueBills() {
+        LocalDate today = LocalDate.now();
+        logger.info("Overdue detection started: scanning export bills with maturityDate < {}", today);
+
+        Set<ExportBillStatus> excluded = EnumSet.of(
+                ExportBillStatus.PAID,
+                ExportBillStatus.DISHONOURED,
+                ExportBillStatus.RETURNED,
+                ExportBillStatus.OVERDUE);
+
+        int count = 0;
+        for (ExportBill bill : billRepository.findAll()) {
+            if (bill.getMaturityDate() != null
+                    && bill.getMaturityDate().isBefore(today)
+                    && !excluded.contains(bill.getStatus())) {
+
+                ExportBillStatus previous = bill.getStatus();
+                bill.setStatus(ExportBillStatus.OVERDUE);
+                billRepository.save(bill);
+                count++;
+                logger.warn("Export bill '{}' marked OVERDUE (from '{}', maturityDate={})",
+                        bill.getBillNumber(), previous, bill.getMaturityDate());
+                auditLogService.log(null, "SYSTEM", "EXPORT_BILL_OVERDUE",
+                        "Export bill " + bill.getBillNumber() + " marked OVERDUE (matured " + bill.getMaturityDate() + ")", null);
+                notifyOverdue(bill);
+            }
+        }
+
+        logger.info("Overdue detection complete: {} export bill(s) marked OVERDUE", count);
+        return count;
+    }
+
+    private void notifyOverdue(ExportBill bill) {
+        String title = "Export Bill Overdue — " + bill.getBillNumber();
+        String message = "Export Bill " + bill.getBillNumber() + " (Amount: " + bill.getAmount() + " "
+                + bill.getCurrency() + ") matured on " + bill.getMaturityDate() + " and is now OVERDUE.";
+        try {
+            if (bill.getClient() != null) {
+                notificationService.sendNotification(bill.getClient().getId(), title, message, "EXPORT_BILL");
+                Long rmId = bill.getClient().getRelationshipManagerId();
+                if (rmId != null) {
+                    notificationService.sendNotification(rmId, title, message, "EXPORT_BILL");
+                }
+            }
+        } catch (Exception e) {
+            logger.error("Failed to send overdue notification for bill='{}': {}", bill.getBillNumber(), e.getMessage(), e);
+        }
+    }
+
+    // ─── State Machine Helpers ────────────────────────────────────────────────
+
+    private void validateBillTransition(ExportBillStatus from, ExportBillStatus to, String billNumber, String username) {
+        if (from == to) {
+            return;
+        }
+        Set<ExportBillStatus> allowed = allowedBillTransitions(from);
+        if (!allowed.contains(to)) {
+            logger.warn("Invalid Export Bill status transition '{}' -> '{}' for bill='{}', user='{}'",
+                    from, to, billNumber, username);
+            throw new BadRequestException(
+                    "Invalid Export Bill status transition: " + from + " -> " + to);
+        }
+    }
+
+    private Set<ExportBillStatus> allowedBillTransitions(ExportBillStatus from) {
+        switch (from) {
+            case INITIATED:
+                return EnumSet.of(ExportBillStatus.DOCUMENTS_SENT, ExportBillStatus.LODGED,
+                        ExportBillStatus.SENT_FOR_COLLECTION, ExportBillStatus.ACCEPTED,
+                        ExportBillStatus.OVERDUE, ExportBillStatus.DISHONOURED, ExportBillStatus.RETURNED);
+            case DOCUMENTS_SENT:
+            case LODGED:
+            case SENT_FOR_COLLECTION:
+            case ACCEPTED:
+                return EnumSet.of(ExportBillStatus.DOCUMENTS_SENT, ExportBillStatus.LODGED,
+                        ExportBillStatus.SENT_FOR_COLLECTION, ExportBillStatus.ACCEPTED,
+                        ExportBillStatus.PAID, ExportBillStatus.PARTIALLY_PAID,
+                        ExportBillStatus.OVERDUE, ExportBillStatus.DISHONOURED, ExportBillStatus.RETURNED);
+            case PARTIALLY_PAID:
+                return EnumSet.of(ExportBillStatus.PAID, ExportBillStatus.PARTIALLY_PAID,
+                        ExportBillStatus.OVERDUE, ExportBillStatus.DISHONOURED, ExportBillStatus.RETURNED);
+            case OVERDUE:
+                return EnumSet.of(ExportBillStatus.PAID, ExportBillStatus.PARTIALLY_PAID,
+                        ExportBillStatus.DISHONOURED, ExportBillStatus.RETURNED);
+            case PAID:
+            case DISHONOURED:
+            case RETURNED:
+            default:
+                return EnumSet.noneOf(ExportBillStatus.class);
+        }
+    }
+
+    private void validateInstructionTransition(CollectionInstructionStatus from, CollectionInstructionStatus to,
+                                               String instructionRef, String username) {
+        if (from == to) {
+            return;
+        }
+        Set<CollectionInstructionStatus> allowed = allowedInstructionTransitions(from);
+        if (!allowed.contains(to)) {
+            logger.warn("Invalid Collection Instruction status transition '{}' -> '{}' for instruction='{}', user='{}'",
+                    from, to, instructionRef, username);
+            throw new BadRequestException(
+                    "Invalid Collection Instruction status transition: " + from + " -> " + to);
+        }
+    }
+
+    private Set<CollectionInstructionStatus> allowedInstructionTransitions(CollectionInstructionStatus from) {
+        switch (from) {
+            case PENDING:
+                return EnumSet.of(CollectionInstructionStatus.SENT, CollectionInstructionStatus.PROCESSING,
+                        CollectionInstructionStatus.DISPUTED);
+            case PROCESSING:
+                return EnumSet.of(CollectionInstructionStatus.SENT, CollectionInstructionStatus.DISPUTED);
+            case SENT:
+                return EnumSet.of(CollectionInstructionStatus.ACKNOWLEDGED_BY_BANK,
+                        CollectionInstructionStatus.DISPUTED, CollectionInstructionStatus.RETURNED);
+            case ACKNOWLEDGED_BY_BANK:
+                return EnumSet.of(CollectionInstructionStatus.SETTLED, CollectionInstructionStatus.COLLECTED,
+                        CollectionInstructionStatus.DISPUTED, CollectionInstructionStatus.RETURNED);
+            case COLLECTED:
+                return EnumSet.of(CollectionInstructionStatus.SETTLED);
+            case DISPUTED:
+                return EnumSet.of(CollectionInstructionStatus.SETTLED, CollectionInstructionStatus.RETURNED);
+            case SETTLED:
+            case RETURNED:
+            default:
+                return EnumSet.noneOf(CollectionInstructionStatus.class);
+        }
     }
 }

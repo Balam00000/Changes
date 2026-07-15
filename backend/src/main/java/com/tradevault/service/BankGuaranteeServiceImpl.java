@@ -4,6 +4,7 @@ import com.tradevault.entity.*;
 import com.tradevault.entity.enums.BankGuaranteeStatus;
 import com.tradevault.entity.enums.BGClaimStatus;
 import com.tradevault.entity.enums.BGType;
+import com.tradevault.entity.enums.CreditFacilityStatus;
 import com.tradevault.entity.enums.SanctionsScreeningStatus;
 import com.tradevault.exception.BadRequestException;
 import com.tradevault.exception.ResourceNotFoundException;
@@ -93,6 +94,23 @@ public class BankGuaranteeServiceImpl implements BankGuaranteeService {
         logger.info("BG creation initiated by user='{}' for clientId={}, facilityId={}", username, clientId,
                 facilityId);
 
+        // BG-001: Basic field validations
+        if (bg.getAmount() == null || bg.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
+            logger.warn("BG creation rejected: invalid amount={}", bg.getAmount());
+            throw new BadRequestException("Bank Guarantee amount must be greater than zero");
+        }
+        if (bg.getBeneficiaryName() == null || bg.getBeneficiaryName().trim().isEmpty()) {
+            logger.warn("BG creation rejected: missing beneficiary name");
+            throw new BadRequestException("Beneficiary name is required");
+        }
+        // Issue date is set to today; expiry must be strictly after it
+        LocalDate issueDate = LocalDate.now();
+        if (bg.getExpiryDate() == null || !bg.getExpiryDate().isAfter(issueDate)) {
+            logger.warn("BG creation rejected: expiryDate={} must be after issueDate={}", bg.getExpiryDate(),
+                    issueDate);
+            throw new BadRequestException("Expiry date must be after the issue date");
+        }
+
         CorporateClient client = clientRepository.findById(clientId)
                 .orElseThrow(() -> {
                     logger.error("Corporate Client not found: clientId={}", clientId);
@@ -110,6 +128,14 @@ public class BankGuaranteeServiceImpl implements BankGuaranteeService {
             throw new BadRequestException("Credit facility does not belong to the selected client");
         }
 
+        // BG-001: Facility must be ACTIVE
+        if (facility.getStatus() != CreditFacilityStatus.ACTIVE) {
+            logger.warn("BG creation rejected: facilityId={} is not ACTIVE (status={})", facilityId,
+                    facility.getStatus());
+            throw new BadRequestException(
+                    "Credit facility is not ACTIVE. Current status: " + facility.getStatus());
+        }
+
         // Limit Check for BG
         BigDecimal availableLimit = facility.getLimitAmount().subtract(facility.getUtilizedAmount());
         logger.debug("BG facility limit check: requested={}, available={}, facilityId={}", bg.getAmount(),
@@ -122,7 +148,7 @@ public class BankGuaranteeServiceImpl implements BankGuaranteeService {
 
         bg.setClient(client);
         bg.setCreditFacility(facility);
-        bg.setIssueDate(LocalDate.now());
+        bg.setIssueDate(issueDate);
         bg.setStatus(BankGuaranteeStatus.DRAFT);
 
         if (bg.getBgNumber() == null || bg.getBgNumber().trim().isEmpty()) {
@@ -171,6 +197,9 @@ public class BankGuaranteeServiceImpl implements BankGuaranteeService {
                             "A Compliance Manager must clear or block this entity before status can be advanced.");
         }
 
+        // BG-003: Enforce state-machine on allowed transitions
+        validateStatusTransition(oldStatus, status);
+
         bg.setStatus(status);
 
         if (status == BankGuaranteeStatus.ACTIVE && oldStatus != BankGuaranteeStatus.ACTIVE) {
@@ -187,8 +216,9 @@ public class BankGuaranteeServiceImpl implements BankGuaranteeService {
             facilityRepository.save(facility);
             logger.info("Facility limit updated for BG activation: facilityId={}, newUtilized={}", facility.getId(),
                     facility.getUtilizedAmount());
-        } else if (status == BankGuaranteeStatus.RELEASED && oldStatus == BankGuaranteeStatus.ACTIVE) {
-            logger.info("BG released — refunding facility limit. bgNumber='{}', amount={}", bg.getBgNumber(),
+        } else if ((status == BankGuaranteeStatus.RELEASED || status == BankGuaranteeStatus.EXPIRED)
+                && oldStatus == BankGuaranteeStatus.ACTIVE) {
+            logger.info("BG {} — refunding facility limit. bgNumber='{}', amount={}", status, bg.getBgNumber(),
                     bg.getAmount());
             CreditFacility facility = bg.getCreditFacility();
             BigDecimal refundAmount = bg.getAmount().min(facility.getUtilizedAmount());
@@ -232,6 +262,48 @@ public class BankGuaranteeServiceImpl implements BankGuaranteeService {
         return updated;
     }
 
+    /**
+     * BG-003: Validates that a status transition is permitted by the BG lifecycle
+     * state-machine. Throws {@link BadRequestException} (HTTP 400) on an illegal
+     * transition.
+     *
+     * Allowed transitions:
+     * PENDING_APPROVAL -> APPROVED | REJECTED
+     * APPROVED         -> ACTIVE
+     * ACTIVE           -> RELEASED | EXPIRED | CLAIMED
+     * CLAIMED          -> DISCHARGED
+     * RELEASED         -> CLOSED
+     * EXPIRED          -> CLOSED
+     */
+    private void validateStatusTransition(BankGuaranteeStatus from, BankGuaranteeStatus to) {
+        boolean allowed;
+        switch (from) {
+            case PENDING_APPROVAL:
+                allowed = (to == BankGuaranteeStatus.APPROVED || to == BankGuaranteeStatus.REJECTED);
+                break;
+            case APPROVED:
+                allowed = (to == BankGuaranteeStatus.ACTIVE);
+                break;
+            case ACTIVE:
+                allowed = (to == BankGuaranteeStatus.RELEASED || to == BankGuaranteeStatus.EXPIRED
+                        || to == BankGuaranteeStatus.CLAIMED);
+                break;
+            case CLAIMED:
+                allowed = (to == BankGuaranteeStatus.DISCHARGED);
+                break;
+            case RELEASED:
+            case EXPIRED:
+                allowed = (to == BankGuaranteeStatus.CLOSED);
+                break;
+            default:
+                allowed = false;
+        }
+        if (!allowed) {
+            logger.warn("Invalid BG status transition attempted: {} -> {}", from, to);
+            throw new BadRequestException("Invalid Bank Guarantee status transition: " + from + " -> " + to);
+        }
+    }
+
     // ─── Submit for Approval ──────────────────────────────────────────────────
 
     @Transactional
@@ -271,6 +343,35 @@ public class BankGuaranteeServiceImpl implements BankGuaranteeService {
         logger.info("BG claim filed by user='{}': bgId={}, claimAmount={}", username, bgId, amount);
         BankGuarantee bg = getBGById(bgId);
 
+        // BG-004: A claim can only be filed against an ACTIVE guarantee
+        if (bg.getStatus() != BankGuaranteeStatus.ACTIVE) {
+            logger.warn("Claim rejected: BG '{}' is not ACTIVE (status={})", bg.getBgNumber(), bg.getStatus());
+            throw new BadRequestException(
+                    "Claims can only be filed against ACTIVE Bank Guarantees. Current status: " + bg.getStatus());
+        }
+
+        // BG-004: Claim amount must not exceed the guaranteed amount
+        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
+            logger.warn("Claim rejected: invalid claim amount={}", amount);
+            throw new BadRequestException("Claim amount must be greater than zero");
+        }
+        if (amount.compareTo(bg.getAmount()) > 0) {
+            logger.warn("Claim rejected: claimAmount={} exceeds BG amount={} for BG '{}'", amount, bg.getAmount(),
+                    bg.getBgNumber());
+            throw new BadRequestException(
+                    "Claim amount (" + amount + ") cannot exceed the Bank Guarantee amount (" + bg.getAmount() + ")");
+        }
+
+        // BG-004: Claim must be within the claim period (expiry + claimPeriodDays)
+        int claimPeriodDays = bg.getClaimPeriodDays() != null ? bg.getClaimPeriodDays() : 0;
+        LocalDate claimDeadline = bg.getExpiryDate().plusDays(claimPeriodDays);
+        if (LocalDate.now().isAfter(claimDeadline)) {
+            logger.warn("Claim rejected: claim period elapsed for BG '{}'. deadline={}, today={}", bg.getBgNumber(),
+                    claimDeadline, LocalDate.now());
+            throw new BadRequestException(
+                    "Claim period has elapsed. Claims must be filed on or before " + claimDeadline);
+        }
+
         BGClaim claim = new BGClaim();
         claim.setBg(bg);
         claim.setClaimRef("CLM-" + bg.getBgNumber() + "-" + System.currentTimeMillis() % 10000);
@@ -282,6 +383,16 @@ public class BankGuaranteeServiceImpl implements BankGuaranteeService {
         BGClaim saved = claimRepository.save(claim);
         logger.info("BG claim created: claimRef='{}', bgNumber='{}', amount={}", saved.getClaimRef(), bg.getBgNumber(),
                 amount);
+
+        // BG-004: Move the guarantee into the CLAIMED state on successful filing
+        bg.setStatus(BankGuaranteeStatus.CLAIMED);
+        bgRepository.save(bg);
+        logger.info("BG '{}' status set to CLAIMED after claim '{}'", bg.getBgNumber(), saved.getClaimRef());
+
+        auditLogService.log(null, username, "BG_CLAIM_FILED",
+                "Filed BG Claim: " + saved.getClaimRef() + " of " + amount + " " + bg.getCurrency()
+                        + " against BG " + bg.getBgNumber(),
+                null);
 
         try {
             List<User> opsUsers = userRepository.findByRole("OPERATIONS");
@@ -308,41 +419,74 @@ public class BankGuaranteeServiceImpl implements BankGuaranteeService {
                     return new ResourceNotFoundException("BG claim not found");
                 });
 
-        BGClaimStatus status = BGClaimStatus.valueOf(statusStr.toUpperCase());
-        claim.setStatus(status);
+        BGClaimStatus requested = BGClaimStatus.valueOf(statusStr.toUpperCase());
+        BGClaimStatus current = claim.getStatus();
 
-        if (status == BGClaimStatus.APPROVED) {
-            BankGuarantee bg = claim.getBg();
-            bg.setStatus(BankGuaranteeStatus.CLAIMED);
-            bgRepository.save(bg);
-            logger.info("BG marked CLAIMED after approved claim: bgNumber='{}', claimRef='{}'", bg.getBgNumber(),
-                    claim.getClaimRef());
+        // BG-004: A finalised claim cannot be re-processed
+        if (current == BGClaimStatus.HONOURED || current == BGClaimStatus.REJECTED) {
+            logger.warn("Claim '{}' is already finalised ({}); cannot transition to {}", claim.getClaimRef(), current,
+                    requested);
+            throw new BadRequestException(
+                    "Claim " + claim.getClaimRef() + " is already finalised (" + current + ")");
+        }
 
-            // Release facility utilization
-            CreditFacility facility = bg.getCreditFacility();
-            BigDecimal releaseAmount = bg.getAmount().min(facility.getUtilizedAmount());
-            facility.setUtilizedAmount(facility.getUtilizedAmount().subtract(releaseAmount));
-            facilityRepository.save(facility);
-            logger.info("Facility limit released after BG claim approval: facilityId={}, released={}", facility.getId(),
-                    releaseAmount);
+        switch (requested) {
+            case APPROVED:
+                // Approval settles the claim: move it to HONOURED and pay out
+                claim.setStatus(BGClaimStatus.HONOURED);
+                String paymentRef = "PAY-" + claim.getClaimRef() + "-" + (System.currentTimeMillis() % 100000);
+                claim.setPaymentReference(paymentRef);
 
-            auditLogService.log(null, username, "BG_CLAIM_APPROVED",
-                    "Approved BG Claim: " + claim.getClaimRef() + " of " + claim.getAmount()
-                            + " USD. Settled and closed BG.",
-                    null);
-        } else {
-            logger.info("BG claim status updated to '{}': claimRef='{}'", status, claim.getClaimRef());
+                BankGuarantee bg = claim.getBg();
+                bg.setStatus(BankGuaranteeStatus.DISCHARGED);
+                bgRepository.save(bg);
+                logger.info("BG discharged after honoured claim: bgNumber='{}', claimRef='{}', paymentRef='{}'",
+                        bg.getBgNumber(), claim.getClaimRef(), paymentRef);
+
+                // Release facility utilization on honour
+                CreditFacility facility = bg.getCreditFacility();
+                BigDecimal releaseAmount = bg.getAmount().min(facility.getUtilizedAmount());
+                facility.setUtilizedAmount(facility.getUtilizedAmount().subtract(releaseAmount));
+                facilityRepository.save(facility);
+                logger.info("Facility limit released after BG claim honour: facilityId={}, released={}",
+                        facility.getId(), releaseAmount);
+
+                auditLogService.log(null, username, "BG_CLAIM_HONOURED",
+                        "Honoured BG Claim: " + claim.getClaimRef() + " of " + claim.getAmount()
+                                + " USD. Payment ref " + paymentRef + ". BG discharged.",
+                        null);
+                break;
+            case REJECTED:
+                claim.setStatus(BGClaimStatus.REJECTED);
+                logger.info("BG claim rejected and closed: claimRef='{}'", claim.getClaimRef());
+                auditLogService.log(null, username, "BG_CLAIM_REJECTED",
+                        "Rejected BG Claim: " + claim.getClaimRef() + " of " + claim.getAmount() + " USD.", null);
+                break;
+            case DISPUTED:
+                claim.setStatus(BGClaimStatus.DISPUTED);
+                logger.info("BG claim marked DISPUTED and escalated: claimRef='{}'", claim.getClaimRef());
+                auditLogService.log(null, username, "BG_CLAIM_DISPUTED",
+                        "Disputed BG Claim: " + claim.getClaimRef() + " escalated for review.", null);
+                break;
+            case UNDER_REVIEW:
+                claim.setStatus(BGClaimStatus.UNDER_REVIEW);
+                logger.info("BG claim moved to UNDER_REVIEW: claimRef='{}'", claim.getClaimRef());
+                break;
+            default:
+                logger.warn("Unsupported claim transition: {} -> {}", current, requested);
+                throw new BadRequestException(
+                        "Unsupported BG claim status transition: " + current + " -> " + requested);
         }
 
         BGClaim result = claimRepository.save(claim);
-        logger.info("BG claim processed: claimRef='{}', finalStatus='{}'", claim.getClaimRef(), status);
+        logger.info("BG claim processed: claimRef='{}', finalStatus='{}'", claim.getClaimRef(), claim.getStatus());
 
         try {
             notificationService.sendNotification(
                     claim.getBg().getClient().getId(),
                     "BG Claim Processed",
                     "The claim " + claim.getClaimRef() + " against Bank Guarantee " + claim.getBg().getBgNumber()
-                            + " has been " + statusStr + ".",
+                            + " has been " + claim.getStatus() + ".",
                     "BANK_GUARANTEE");
         } catch (Exception e) {
             logger.error("Failed to send BG claim processed notification for claimId={}: {}", claim.getId(),

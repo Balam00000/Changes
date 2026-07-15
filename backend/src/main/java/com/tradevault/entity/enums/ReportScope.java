@@ -5,8 +5,6 @@ public enum ReportScope {
     PRODUCT,
     BRANCH,
     PERIOD,
-    Client,
-    Product,
-    Branch,
-    Period
+    COMPLIANCE,
+    OVERDUE
 }

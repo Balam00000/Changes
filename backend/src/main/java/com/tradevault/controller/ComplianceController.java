@@ -50,11 +50,15 @@ public class ComplianceController {
             @PathVariable Long caseId,
             @RequestBody Map<String, String> payload,
             Principal principal) {
-        String status = payload.get("status");
+        // Accept the documented "decision" key, falling back to the legacy "status" key
+        String decision = payload.get("decision");
+        if (decision == null || decision.isBlank()) {
+            decision = payload.get("status");
+        }
         String notes = payload.get("notes");
-        logger.info("Compliance case resolution: caseId={}, targetStatus='{}', resolver='{}'", caseId, status, principal.getName());
-        ComplianceCase resolved = sanctionsScreeningService.resolveCase(caseId, status, notes, principal.getName());
-        logger.info("Compliance case resolved: caseId={}, status='{}', resolver='{}'", caseId, status, principal.getName());
-        return ResponseEntity.ok(ApiResponse.success("Compliance case resolved: " + status, resolved));
+        logger.info("Compliance case resolution: caseId={}, decision='{}', resolver='{}'", caseId, decision, principal.getName());
+        ComplianceCase resolved = sanctionsScreeningService.resolveCase(caseId, decision, notes, principal.getName());
+        logger.info("Compliance case resolved: caseId={}, decision='{}', resolver='{}'", caseId, decision, principal.getName());
+        return ResponseEntity.ok(ApiResponse.success("Compliance case resolved: " + decision, resolved));
     }
 }

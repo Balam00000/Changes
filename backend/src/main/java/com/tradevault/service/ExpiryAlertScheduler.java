@@ -16,13 +16,14 @@ import com.tradevault.entity.enums.LetterOfCreditStatus;
 import com.tradevault.entity.enums.BankGuaranteeStatus;
 
 /**
- * ExpiryAlertScheduler — runs daily scheduled jobs to detect instruments
- * approaching expiry and sends in-app notifications to clients and operations staff.
+ * ExpiryAlertScheduler — runs the platform's scheduled batch jobs.
  *
- * Schedule:
- *   - LCs: alerts when expiry is within 7 calendar days
- *   - BGs: alerts when expiry is within 14 calendar days
- *   - Runs daily at 08:00 UTC
+ * Schedule (Spring 6-field cron, second minute hour day month weekday):
+ *   - Overdue Detection   — daily 00:00 → ExportBillService.markOverdueBills()
+ *   - LC Auto-Expiry      — daily 01:00 → LetterOfCreditService.expireLcsPastExpiry()
+ *   - Expiry Alerts       — daily 06:00 → 7-day LC / 14-day BG warning notifications
+ *   - Compliance Review   — every 6 hours → SanctionsScreeningService.notifyPendingComplianceCases()
+ *   - Report Generation   — daily 23:00 → TradeReportService.generateDailyReports()
  */
 @Component
 public class ExpiryAlertScheduler {
@@ -36,23 +37,99 @@ public class ExpiryAlertScheduler {
     private final LetterOfCreditRepository lcRepository;
     private final BankGuaranteeRepository bgRepository;
     private final NotificationService notificationService;
+    private final ExportBillService exportBillService;
+    private final LetterOfCreditService letterOfCreditService;
+    private final SanctionsScreeningService sanctionsScreeningService;
+    private final TradeReportService tradeReportService;
 
     public ExpiryAlertScheduler(
             LetterOfCreditRepository lcRepository,
             BankGuaranteeRepository bgRepository,
-            NotificationService notificationService) {
+            NotificationService notificationService,
+            ExportBillService exportBillService,
+            LetterOfCreditService letterOfCreditService,
+            SanctionsScreeningService sanctionsScreeningService,
+            TradeReportService tradeReportService) {
         this.lcRepository = lcRepository;
         this.bgRepository = bgRepository;
         this.notificationService = notificationService;
+        this.exportBillService = exportBillService;
+        this.letterOfCreditService = letterOfCreditService;
+        this.sanctionsScreeningService = sanctionsScreeningService;
+        this.tradeReportService = tradeReportService;
+    }
+
+    // ─── Overdue Detection Job (daily 00:00) ──────────────────────────────────
+
+    /**
+     * Runs every day at midnight. Flags export bills whose maturity date has passed as OVERDUE.
+     */
+    @Scheduled(cron = "0 0 0 * * *")
+    public void detectOverdueBills() {
+        logger.info("ExpiryAlertScheduler: Starting overdue export-bill detection");
+        try {
+            int updated = exportBillService.markOverdueBills();
+            logger.info("ExpiryAlertScheduler: Overdue detection complete — {} bill(s) marked OVERDUE", updated);
+        } catch (Exception e) {
+            logger.error("ExpiryAlertScheduler: Overdue detection job failed unexpectedly: {}", e.getMessage(), e);
+        }
+    }
+
+    // ─── LC Auto-Expiry Job (daily 01:00) ─────────────────────────────────────
+
+    /**
+     * Runs every day at 01:00. Auto-expires letters of credit whose expiry date has passed.
+     */
+    @Scheduled(cron = "0 0 1 * * *")
+    public void autoExpireLetterOfCredits() {
+        logger.info("ExpiryAlertScheduler: Starting LC auto-expiry sweep");
+        try {
+            int expired = letterOfCreditService.expireLcsPastExpiry();
+            logger.info("ExpiryAlertScheduler: LC auto-expiry complete — {} LC(s) expired", expired);
+        } catch (Exception e) {
+            logger.error("ExpiryAlertScheduler: LC auto-expiry job failed unexpectedly: {}", e.getMessage(), e);
+        }
+    }
+
+    // ─── Compliance Review Job (every 6 hours) ────────────────────────────────
+
+    /**
+     * Runs every 6 hours. Notifies compliance staff of pending compliance cases.
+     */
+    @Scheduled(cron = "0 0 */6 * * *")
+    public void reviewPendingComplianceCases() {
+        logger.info("ExpiryAlertScheduler: Starting compliance review sweep");
+        try {
+            int notified = sanctionsScreeningService.notifyPendingComplianceCases();
+            logger.info("ExpiryAlertScheduler: Compliance review complete — {} pending case notification(s) sent", notified);
+        } catch (Exception e) {
+            logger.error("ExpiryAlertScheduler: Compliance review job failed unexpectedly: {}", e.getMessage(), e);
+        }
+    }
+
+    // ─── Daily Report Generation Job (daily 23:00) ────────────────────────────
+
+    /**
+     * Runs every day at 23:00. Generates the standard daily trade report(s).
+     */
+    @Scheduled(cron = "0 0 23 * * *")
+    public void generateDailyReports() {
+        logger.info("ExpiryAlertScheduler: Starting daily report generation");
+        try {
+            int generated = tradeReportService.generateDailyReports();
+            logger.info("ExpiryAlertScheduler: Daily report generation complete — {} report(s) generated", generated);
+        } catch (Exception e) {
+            logger.error("ExpiryAlertScheduler: Daily report generation job failed unexpectedly: {}", e.getMessage(), e);
+        }
     }
 
     // ─── LC Expiry Alert Job ──────────────────────────────────────────────────
 
     /**
-     * Runs every day at 08:00 UTC.
+     * Runs every day at 06:00 UTC.
      * Scans all ACTIVE / AMENDED LCs expiring within 7 days and notifies the client.
      */
-    @Scheduled(cron = "0 0 8 * * *")
+    @Scheduled(cron = "0 0 6 * * *")
     public void checkLcExpiry() {
         logger.info("ExpiryAlertScheduler: Starting LC expiry check (threshold={} days)", LC_ALERT_DAYS);
         LocalDate alertCutoff = LocalDate.now().plusDays(LC_ALERT_DAYS);
@@ -98,10 +175,10 @@ public class ExpiryAlertScheduler {
     // ─── BG Expiry Alert Job ──────────────────────────────────────────────────
 
     /**
-     * Runs every day at 08:00 UTC.
+     * Runs every day at 06:00 UTC.
      * Scans all ACTIVE BGs expiring within 14 days and notifies the client.
      */
-    @Scheduled(cron = "0 0 8 * * *")
+    @Scheduled(cron = "0 0 6 * * *")
     public void checkBgExpiry() {
         logger.info("ExpiryAlertScheduler: Starting BG expiry check (threshold={} days)", BG_ALERT_DAYS);
         LocalDate alertCutoff = LocalDate.now().plusDays(BG_ALERT_DAYS);

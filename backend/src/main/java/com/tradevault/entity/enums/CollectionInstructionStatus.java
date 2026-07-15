@@ -8,9 +8,5 @@ public enum CollectionInstructionStatus {
     SENT,
     ACKNOWLEDGED_BY_BANK,
     SETTLED,
-    DISPUTED,
-    Sent,
-    AcknowledgedByBank,
-    Settled,
-    Disputed
+    DISPUTED
 }

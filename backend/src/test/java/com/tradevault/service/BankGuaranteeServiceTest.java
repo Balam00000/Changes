@@ -11,11 +11,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import java.util.Collections;
-import java.util.List;
-
 import java.math.BigDecimal;
-import java.util.ArrayList;
+import java.time.LocalDate;
 import java.util.Collections;
 import java.util.Optional;
 
@@ -72,6 +69,7 @@ public class BankGuaranteeServiceTest {
         facility.setClient(client);
         facility.setLimitAmount(new BigDecimal("1000000.00"));
         facility.setUtilizedAmount(new BigDecimal("200000.00"));
+        facility.setStatus(CreditFacilityStatus.ACTIVE);
 
         bg = new BankGuarantee();
         bg.setId(10L);
@@ -81,6 +79,7 @@ public class BankGuaranteeServiceTest {
         bg.setBgNumber("BG-12345");
         bg.setStatus(BankGuaranteeStatus.DRAFT);
         bg.setBeneficiaryName("Global Supplier");
+        bg.setExpiryDate(LocalDate.now().plusMonths(6));
     }
 
     @Test
@@ -117,6 +116,7 @@ public class BankGuaranteeServiceTest {
 
     @Test
     void updateStatus_activeSuccess() {
+        bg.setStatus(BankGuaranteeStatus.APPROVED); // APPROVED -> ACTIVE is the valid lifecycle transition
         when(bgRepository.findById(10L)).thenReturn(Optional.of(bg));
         when(sanctionsScreeningRepository.findByTransactionIdAndStatus("BG-12345", SanctionsScreeningStatus.FLAGGED))
                 .thenReturn(Collections.emptyList());
@@ -168,6 +168,7 @@ public class BankGuaranteeServiceTest {
 
     @Test
     void fileClaim_success() {
+        bg.setStatus(BankGuaranteeStatus.ACTIVE); // claims can only be filed against an ACTIVE BG
         when(bgRepository.findById(10L)).thenReturn(Optional.of(bg));
         when(claimRepository.save(any(BGClaim.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(userRepository.findByRole("OPERATIONS")).thenReturn(Collections.emptyList());
@@ -192,8 +193,10 @@ public class BankGuaranteeServiceTest {
 
         BGClaim processed = bgService.processClaim(50L, "APPROVED", "testuser");
 
-        assertEquals(BGClaimStatus.APPROVED, processed.getStatus());
-        assertEquals(BankGuaranteeStatus.CLAIMED, bg.getStatus());
+        // Approval settles the claim: it is HONOURED and the BG is DISCHARGED
+        assertEquals(BGClaimStatus.HONOURED, processed.getStatus());
+        assertEquals(BankGuaranteeStatus.DISCHARGED, bg.getStatus());
+        assertNotNull(processed.getPaymentReference());
         // Utilized amount should refund from 200,000 to 100,000 (refunds utilizing limit amount up to bg amount)
         assertEquals(new BigDecimal("100000.00"), facility.getUtilizedAmount());
     }

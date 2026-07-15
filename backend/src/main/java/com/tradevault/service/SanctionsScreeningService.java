@@ -9,4 +9,13 @@ public interface SanctionsScreeningService {
     List<SanctionsScreening> getAllScreenings();
     List<ComplianceCase> getAllCases();
     ComplianceCase resolveCase(Long caseId, String statusStr, String notes, String resolver);
+
+    /**
+     * Send reminder notifications for compliance cases still pending review
+     * (status OPEN or UNDER_INVESTIGATION). Reminders go to the case's assigned
+     * officer, or to all COMPLIANCE users when the case is unassigned.
+     *
+     * @return the number of pending cases for which a reminder was dispatched
+     */
+    int notifyPendingComplianceCases();
 }

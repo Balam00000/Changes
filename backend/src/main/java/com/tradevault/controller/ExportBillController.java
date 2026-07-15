@@ -1,6 +1,7 @@
 package com.tradevault.controller;
 
 import com.tradevault.dto.ApiResponse;
+import com.tradevault.entity.BillPayment;
 import com.tradevault.entity.CollectionInstruction;
 import com.tradevault.entity.ExportBill;
 import com.tradevault.entity.User;
@@ -17,7 +18,9 @@ import com.tradevault.entity.enums.CollectionInstructionStatus;
 import org.springframework.web.bind.annotation.*;
 import java.util.Collections;
 
+import java.math.BigDecimal;
 import java.security.Principal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
@@ -72,6 +75,7 @@ public class ExportBillController {
     }
 
     @PostMapping
+    @PreAuthorize("hasAnyRole('CLIENT','OPERATIONS','RELATIONSHIP_MANAGER')")
     public ResponseEntity<ApiResponse<ExportBill>> createBill(
             @RequestBody ExportBill bill,
             @RequestParam Long clientId,
@@ -96,6 +100,31 @@ public class ExportBillController {
         ExportBill updated = billService.updateBillStatus(id, statusEnum, trackingStatus, principal.getName());
         logger.info("Export Bill status updated to '{}': billNumber='{}'", status, updated.getBillNumber());
         return ResponseEntity.ok(ApiResponse.success("Export Bill status updated", updated));
+    }
+
+    // Payments & settlement (BILL-003)
+    @PostMapping("/{id}/payments")
+    @PreAuthorize("hasAnyRole('OPERATIONS','TREASURY','ADMIN')")
+    public ResponseEntity<ApiResponse<BillPayment>> recordPayment(
+            @PathVariable Long id,
+            @RequestBody Map<String, String> payload,
+            Principal principal) {
+        BigDecimal paymentAmount = new BigDecimal(payload.get("paymentAmount"));
+        String dateStr = payload.get("paymentDate");
+        LocalDate paymentDate = (dateStr != null && !dateStr.trim().isEmpty()) ? LocalDate.parse(dateStr) : LocalDate.now();
+        String paymentReference = payload.get("paymentReference");
+        logger.info("Bill payment request: billId={}, amount={}, by username='{}'", id, paymentAmount, principal.getName());
+        BillPayment payment = billService.recordPayment(id, paymentAmount, paymentDate, paymentReference, principal.getName());
+        logger.info("Bill payment recorded: billId={}, settlementType='{}'", id, payment.getSettlementType());
+        return ResponseEntity.ok(ApiResponse.success("Payment recorded successfully", payment));
+    }
+
+    @GetMapping("/{id}/payments")
+    public ResponseEntity<ApiResponse<List<BillPayment>>> getPayments(@PathVariable Long id, Principal principal) {
+        logger.debug("GetPayments billId={} requested by username='{}'", id, principal.getName());
+        List<BillPayment> payments = billService.getPaymentsByBillId(id);
+        logger.info("Retrieved {} payments for billId={}", payments.size(), id);
+        return ResponseEntity.ok(ApiResponse.success("Payments fetched", payments));
     }
 
     // Collection instructions

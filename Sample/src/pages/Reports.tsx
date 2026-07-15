@@ -1,28 +1,44 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import api from '../api/axios';
+import toast from 'react-hot-toast';
 import { motion, AnimatePresence } from 'framer-motion';
-import { 
+import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Legend
 } from 'recharts';
-import { 
-  FileSpreadsheet, Printer, RefreshCw,
+import {
+  FileSpreadsheet, Printer, RefreshCw, Download,
   Percent, FolderOpen, Filter, CheckCircle, Clock, Layers, PlusCircle
 } from 'lucide-react';
 
-const SCOPES = ['ALL', 'CLIENT', 'PRODUCT', 'BRANCH', 'PERIOD'];
+// Report scopes supported by the backend ReportScope enum
+const GENERATE_SCOPES = ['CLIENT', 'PRODUCT', 'BRANCH', 'PERIOD', 'COMPLIANCE', 'OVERDUE'];
+const SCOPES = ['ALL', ...GENERATE_SCOPES];
+
+// Roles allowed to manage trade reports (matches TradeReportController @PreAuthorize)
+const REPORT_ROLES = ['ADMIN', 'TREASURY', 'OPERATIONS'];
 
 const SCOPE_COLORS: Record<string, { bg: string; text: string; border: string }> = {
-  CLIENT:  { bg: 'bg-blue-500/10',    text: 'text-blue-400',    border: 'border-blue-500/30'    },
-  PRODUCT: { bg: 'bg-purple-500/10',  text: 'text-purple-400',  border: 'border-purple-500/30'  },
-  BRANCH:  { bg: 'bg-amber-500/10',   text: 'text-amber-400',   border: 'border-amber-500/30'   },
-  PERIOD:  { bg: 'bg-emerald-500/10', text: 'text-emerald-400', border: 'border-emerald-500/30' },
+  CLIENT:     { bg: 'bg-blue-500/10',    text: 'text-blue-400',    border: 'border-blue-500/30'    },
+  PRODUCT:    { bg: 'bg-purple-500/10',  text: 'text-purple-400',  border: 'border-purple-500/30'  },
+  BRANCH:     { bg: 'bg-amber-500/10',   text: 'text-amber-400',   border: 'border-amber-500/30'   },
+  PERIOD:     { bg: 'bg-emerald-500/10', text: 'text-emerald-400', border: 'border-emerald-500/30' },
+  COMPLIANCE: { bg: 'bg-rose-500/10',    text: 'text-rose-400',    border: 'border-rose-500/30'    },
+  OVERDUE:    { bg: 'bg-red-500/10',     text: 'text-red-400',     border: 'border-red-500/30'     },
+};
+
+// Report.metrics is a JSON string produced by the backend; parse it defensively.
+const parseMetrics = (m: any): Record<string, any> => {
+  if (!m) return {};
+  if (typeof m === 'object') return m;
+  try { return JSON.parse(m); } catch { return {}; }
 };
 
 export default function Reports() {
   const { user } = useAuth();
-  
+  const canManageReports = REPORT_ROLES.includes(user?.role || '');
+
   // Analytics Data State
   const [stats, setStats] = useState<any>({
     totalLimit: 0,
@@ -41,6 +57,8 @@ export default function Reports() {
   const [generateScope, setGenerateScope] = useState('PERIOD');
   const [showGenerateForm, setShowGenerateForm] = useState(false);
   const [generateSuccess, setGenerateSuccess] = useState<string | null>(null);
+
+  const [exportingId, setExportingId] = useState<number | null>(null);
 
   const fetchStats = async () => {
     try {
@@ -61,8 +79,9 @@ export default function Reports() {
       } catch (e) {
         console.error('Error fetching LCs', e);
       }
-    } catch (e) {
+    } catch (e: any) {
       console.error(e);
+      toast.error(e.response?.data?.message || 'Failed to load analytics summary');
     } finally {
       setLoading(false);
     }
@@ -70,13 +89,18 @@ export default function Reports() {
 
   // Fetch trade reports (from /reports backend)
   const fetchTradeReports = async (scope = 'ALL') => {
+    if (!canManageReports) {
+      setReportsLoading(false);
+      return;
+    }
     setReportsLoading(true);
     try {
       const url = scope === 'ALL' ? '/reports' : `/reports/scope/${scope}`;
       const res = await api.get(url);
       setTradeReports(res.data.data || []);
-    } catch (e) {
+    } catch (e: any) {
       console.error('Error fetching trade reports', e);
+      toast.error(e.response?.data?.message || 'Failed to load trade reports');
     } finally {
       setReportsLoading(false);
     }
@@ -90,13 +114,47 @@ export default function Reports() {
       const res = await api.post(`/reports/generate?scope=${generateScope}`);
       const newReport = res.data.data;
       setTradeReports(prev => [newReport, ...prev]);
-      setGenerateSuccess(`Report "${newReport.reportTitle}" generated successfully!`);
+      const msg = `${newReport.scope} report generated successfully!`;
+      setGenerateSuccess(msg);
+      toast.success(msg);
       setTimeout(() => setGenerateSuccess(null), 5000);
       setShowGenerateForm(false);
-    } catch (e) {
+    } catch (e: any) {
       console.error('Failed to generate report', e);
+      toast.error(e.response?.data?.message || 'Failed to generate report');
     } finally {
       setGenerating(false);
+    }
+  };
+
+  // Export a report to CSV / EXCEL / PDF (raw bytes, not enveloped)
+  const handleExportReport = async (reportId: number, format: 'CSV' | 'EXCEL' | 'PDF') => {
+    setExportingId(reportId);
+    try {
+      const res = await api.get(`/reports/${reportId}/export`, {
+        params: { format },
+        responseType: 'blob',
+      });
+      const blob = new Blob([res.data], {
+        type: (res.headers['content-type'] as string) || 'application/octet-stream',
+      });
+      const cd = (res.headers['content-disposition'] as string) || '';
+      const match = /filename\*?=(?:UTF-8''|")?([^";]+)/i.exec(cd);
+      const filename = match ? decodeURIComponent(match[1].replace(/"/g, '')) : `trade-report-${reportId}.csv`;
+      const objectUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(objectUrl);
+      toast.success(`Exported report #${reportId} as ${format}`);
+    } catch (e: any) {
+      console.error('Failed to export report', e);
+      toast.error(e.response?.data?.message || 'Failed to export report');
+    } finally {
+      setExportingId(null);
     }
   };
 
@@ -328,13 +386,15 @@ export default function Reports() {
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">System-generated exposure and portfolio reports by scope</p>
           </div>
-          <button
-            onClick={() => setShowGenerateForm(v => !v)}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-white font-bold text-xs transition-all"
-          >
-            <PlusCircle className="h-4 w-4" />
-            Generate Report
-          </button>
+          {canManageReports && (
+            <button
+              onClick={() => setShowGenerateForm(v => !v)}
+              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-white font-bold text-xs transition-all"
+            >
+              <PlusCircle className="h-4 w-4" />
+              Generate Report
+            </button>
+          )}
         </div>
 
         {/* Generate Form */}
@@ -354,7 +414,7 @@ export default function Reports() {
                     onChange={e => setGenerateScope(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border dark:border-slate-700 border-slate-200 dark:bg-slate-900 bg-white text-sm font-medium focus:outline-none"
                   >
-                    {['CLIENT', 'PRODUCT', 'BRANCH', 'PERIOD'].map(s => (
+                    {GENERATE_SCOPES.map(s => (
                       <option key={s} value={s}>{s}</option>
                     ))}
                   </select>
@@ -414,7 +474,13 @@ export default function Reports() {
         </div>
 
         {/* Reports Table / List */}
-        {reportsLoading ? (
+        {!canManageReports ? (
+          <div className="text-center py-16 text-slate-400">
+            <Layers className="h-10 w-10 mx-auto mb-3 opacity-30" />
+            <p className="text-sm font-medium">Trade report management is restricted</p>
+            <p className="text-xs mt-1">Only Admin, Treasury and Operations roles can view and generate trade reports.</p>
+          </div>
+        ) : reportsLoading ? (
           <div className="space-y-3 animate-pulse">
             {[...Array(4)].map((_, i) => (
               <div key={i} className="h-16 rounded-2xl dark:bg-slate-800/60 bg-slate-200/60" />
@@ -430,51 +496,66 @@ export default function Reports() {
           <div className="space-y-3">
             {tradeReports.map((report, idx) => {
               const sc = SCOPE_COLORS[report.scope] || SCOPE_COLORS.PERIOD;
+              const metrics = parseMetrics(report.metrics);
+              const tradeValue = Number(metrics.totalTradeValue);
+              const instruments = metrics.instrumentsIssued;
+              const generatedDate = report.generatedDate || report.generatedAt;
               return (
                 <motion.div
                   key={report.id || idx}
                   initial={{ opacity: 0, y: 12 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: idx * 0.05 }}
-                  className="glass-card p-4 rounded-2xl border dark:border-slate-800 border-slate-100 flex items-center justify-between gap-4"
+                  className="glass-card p-4 rounded-2xl border dark:border-slate-800 border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
                 >
                   <div className="flex items-center gap-4">
                     <div className={`p-2.5 rounded-xl ${sc.bg} border ${sc.border}`}>
                       <FolderOpen className={`h-4 w-4 ${sc.text}`} />
                     </div>
                     <div>
-                      <h5 className="font-bold text-sm">{report.reportTitle}</h5>
+                      <h5 className="font-bold text-sm">{report.scope} Trade Report #{report.id}</h5>
                       <div className="flex items-center gap-3 mt-0.5">
                         <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${sc.bg} ${sc.text}`}>
                           {report.scope}
                         </span>
-                        {report.generatedAt && (
+                        {generatedDate && (
                           <span className="flex items-center gap-1 text-[10px] text-slate-400">
                             <Clock className="h-3 w-3" />
-                            {new Date(report.generatedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                            {new Date(generatedDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
                           </span>
                         )}
                       </div>
                     </div>
                   </div>
-                  <div className="hidden sm:flex items-center gap-6 text-right">
-                    {report.totalExposure != null && (
-                      <div>
-                        <p className="text-[10px] text-slate-400 uppercase font-bold">Exposure</p>
-                        <p className="font-black text-sm">
-                          {new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(report.totalExposure)}
-                        </p>
-                      </div>
-                    )}
-                    {report.totalTransactions != null && (
-                      <div>
-                        <p className="text-[10px] text-slate-400 uppercase font-bold">Transactions</p>
-                        <p className="font-black text-sm">{report.totalTransactions}</p>
-                      </div>
-                    )}
-                    <span className="flex items-center gap-1 text-[11px] font-bold text-emerald-450">
-                      <CheckCircle className="h-3.5 w-3.5" /> {report.status || 'COMPLETED'}
-                    </span>
+                  <div className="flex items-center gap-6 flex-wrap">
+                    <div className="hidden sm:flex items-center gap-6 text-right">
+                      {!Number.isNaN(tradeValue) && metrics.totalTradeValue != null && (
+                        <div>
+                          <p className="text-[10px] text-slate-400 uppercase font-bold">Trade Value</p>
+                          <p className="font-black text-sm">{formatCurrency(tradeValue)}</p>
+                        </div>
+                      )}
+                      {instruments != null && (
+                        <div>
+                          <p className="text-[10px] text-slate-400 uppercase font-bold">Instruments</p>
+                          <p className="font-black text-sm">{instruments}</p>
+                        </div>
+                      )}
+                    </div>
+                    {/* Export buttons — download raw blob */}
+                    <div className="flex items-center gap-1.5">
+                      {(['CSV', 'EXCEL', 'PDF'] as const).map(fmt => (
+                        <button
+                          key={fmt}
+                          onClick={() => handleExportReport(report.id, fmt)}
+                          disabled={exportingId === report.id}
+                          className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border dark:border-slate-700 border-slate-200 text-[10px] font-bold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-50"
+                          title={`Export as ${fmt}`}
+                        >
+                          <Download className="h-3 w-3" /> {fmt}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </motion.div>
               );

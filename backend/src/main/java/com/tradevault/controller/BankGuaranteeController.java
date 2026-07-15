@@ -80,6 +80,7 @@ public class BankGuaranteeController {
     }
 
     @PostMapping
+    @PreAuthorize("hasAnyRole('CLIENT', 'RELATIONSHIP_MANAGER')")
     public ResponseEntity<ApiResponse<BankGuarantee>> createBG(
             @RequestBody BankGuarantee bg,
             @RequestParam Long clientId,
@@ -93,6 +94,7 @@ public class BankGuaranteeController {
     }
 
     @PutMapping("/{id}/submit")
+    @PreAuthorize("hasAnyRole('CLIENT')")
     public ResponseEntity<ApiResponse<BankGuarantee>> submitForApproval(
             @PathVariable Long id, Principal principal) {
         logger.info("BG submit for approval: bgId={}, by username='{}'", id, principal.getName());
@@ -130,6 +132,7 @@ public class BankGuaranteeController {
     }
 
     @PostMapping("/{id}/claims")
+    @PreAuthorize("hasAnyRole('OPERATIONS', 'TREASURY', 'ADMIN')")
     public ResponseEntity<ApiResponse<BGClaim>> fileClaim(
             @PathVariable Long id,
             @RequestBody Map<String, Object> payload,

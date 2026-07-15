@@ -4,6 +4,7 @@ import com.tradevault.entity.*;
 import com.tradevault.entity.enums.LetterOfCreditStatus;
 import com.tradevault.entity.enums.LCAmendmentStatus;
 import com.tradevault.entity.enums.LCDrawingStatus;
+import com.tradevault.entity.enums.CreditFacilityStatus;
 import com.tradevault.entity.enums.SanctionsScreeningStatus;
 import com.tradevault.exception.BadRequestException;
 import com.tradevault.exception.ResourceNotFoundException;
@@ -15,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.security.Principal;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -93,6 +95,25 @@ public class LetterOfCreditServiceImpl implements LetterOfCreditService {
         logger.info("LC creation initiated by user='{}' for clientId={}, facilityId={}", username, clientId,
                 facilityId);
 
+        // LC-001 input validations
+        if (lc.getAmount() == null || lc.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
+            logger.warn("LC creation rejected: invalid amount={}", lc.getAmount());
+            throw new BadRequestException("Letter of Credit amount must be greater than zero");
+        }
+        if (lc.getApplicantName() == null || lc.getApplicantName().trim().isEmpty()) {
+            logger.warn("LC creation rejected: missing applicant name");
+            throw new BadRequestException("Applicant name is required");
+        }
+        if (lc.getBeneficiaryName() == null || lc.getBeneficiaryName().trim().isEmpty()) {
+            logger.warn("LC creation rejected: missing beneficiary name");
+            throw new BadRequestException("Beneficiary name is required");
+        }
+        LocalDate issueDate = LocalDate.now();
+        if (lc.getExpiryDate() == null || !lc.getExpiryDate().isAfter(issueDate)) {
+            logger.warn("LC creation rejected: expiryDate={} must be after issueDate={}", lc.getExpiryDate(), issueDate);
+            throw new BadRequestException("Expiry date must be after the issue date");
+        }
+
         CorporateClient client = clientRepository.findById(clientId)
                 .orElseThrow(() -> {
                     logger.error("Corporate Client not found: clientId={}", clientId);
@@ -110,6 +131,11 @@ public class LetterOfCreditServiceImpl implements LetterOfCreditService {
             throw new BadRequestException("Credit facility does not belong to the selected client");
         }
 
+        if (facility.getStatus() != CreditFacilityStatus.ACTIVE) {
+            logger.warn("LC creation rejected: facilityId={} is not ACTIVE (status={})", facilityId, facility.getStatus());
+            throw new BadRequestException("Credit facility is not ACTIVE and cannot back a new Letter of Credit");
+        }
+
         // Limit Check
         BigDecimal availableLimit = facility.getLimitAmount().subtract(facility.getUtilizedAmount());
         logger.debug("Facility limit check: requested={}, available={}, facilityId={}", lc.getAmount(), availableLimit,
@@ -122,8 +148,11 @@ public class LetterOfCreditServiceImpl implements LetterOfCreditService {
 
         lc.setClient(client);
         lc.setCreditFacility(facility);
-        lc.setIssueDate(LocalDate.now());
+        lc.setIssueDate(issueDate);
         lc.setStatus(LetterOfCreditStatus.DRAFT);
+        if (lc.getDrawnAmount() == null) {
+            lc.setDrawnAmount(BigDecimal.ZERO);
+        }
 
         if (lc.getLcNumber() == null || lc.getLcNumber().trim().isEmpty()) {
             lc.setLcNumber("LC-" + LocalDate.now().getYear() + "-"
@@ -173,6 +202,9 @@ public class LetterOfCreditServiceImpl implements LetterOfCreditService {
                             "A Compliance Manager must clear or block this entity before status can be advanced.");
         }
 
+        // LC-002 state machine enforcement
+        validateStatusTransition(lc, oldStatus, status);
+
         lc.setStatus(status);
 
         // Facility utilization on ACTIVE transition
@@ -210,6 +242,44 @@ public class LetterOfCreditServiceImpl implements LetterOfCreditService {
         return updated;
     }
 
+    /**
+     * Enforces the Letter of Credit lifecycle state machine (LC-002).
+     * Allowed transitions:
+     * DRAFT -> IN_REVIEW; IN_REVIEW -> APPROVED|REJECTED; APPROVED -> ACTIVE;
+     * ACTIVE -> DRAWN|EXPIRED; ACTIVE -> AMENDED (only if amendments exist).
+     */
+    private void validateStatusTransition(LetterOfCredit lc, LetterOfCreditStatus from, LetterOfCreditStatus to) {
+        boolean allowed;
+        switch (from) {
+            case DRAFT:
+                allowed = to == LetterOfCreditStatus.IN_REVIEW;
+                break;
+            case IN_REVIEW:
+                allowed = to == LetterOfCreditStatus.APPROVED || to == LetterOfCreditStatus.REJECTED;
+                break;
+            case APPROVED:
+                allowed = to == LetterOfCreditStatus.ACTIVE;
+                break;
+            case ACTIVE:
+                if (to == LetterOfCreditStatus.DRAWN || to == LetterOfCreditStatus.EXPIRED) {
+                    allowed = true;
+                } else if (to == LetterOfCreditStatus.AMENDED) {
+                    allowed = !amendmentRepository.findByLcIdOrderByAmendmentNumberDesc(lc.getId()).isEmpty();
+                } else {
+                    allowed = false;
+                }
+                break;
+            default:
+                allowed = false;
+        }
+        if (!allowed) {
+            logger.warn("Invalid LC status transition attempted: lcNumber='{}', from='{}' to='{}'",
+                    lc.getLcNumber(), from, to);
+            throw new BadRequestException(
+                    "Invalid Letter of Credit status transition: " + from + " -> " + to);
+        }
+    }
+
     // ─── Amendment Logic ─────────────────────────────────────────────────────
 
     @Transactional
@@ -218,6 +288,21 @@ public class LetterOfCreditServiceImpl implements LetterOfCreditService {
         logger.info("LC amendment requested by user='{}': lcId={}, newAmount={}, newExpiry={}", username, lcId,
                 newAmount, newExpiryDate);
         LetterOfCredit lc = getLCById(lcId);
+
+        // LC-003 preconditions
+        if (lc.getStatus() != LetterOfCreditStatus.APPROVED && lc.getStatus() != LetterOfCreditStatus.ACTIVE) {
+            logger.warn("Amendment rejected: LC='{}' is in status '{}' (must be APPROVED or ACTIVE)",
+                    lc.getLcNumber(), lc.getStatus());
+            throw new BadRequestException(
+                    "Amendments can only be requested for APPROVED or ACTIVE Letters of Credit");
+        }
+        boolean hasPending = amendmentRepository.findByLcIdOrderByAmendmentNumberDesc(lcId).stream()
+                .anyMatch(a -> a.getStatus() == LCAmendmentStatus.PENDING_APPROVAL);
+        if (hasPending) {
+            logger.warn("Amendment rejected: LC='{}' already has a PENDING_APPROVAL amendment", lc.getLcNumber());
+            throw new BadRequestException(
+                    "A pending amendment already exists for this Letter of Credit; resolve it before requesting another");
+        }
 
         LCAmendment amendment = new LCAmendment();
         amendment.setLc(lc);
@@ -311,6 +396,25 @@ public class LetterOfCreditServiceImpl implements LetterOfCreditService {
         logger.info("LC drawing presentation initiated by user='{}': lcId={}, amount={}", username, lcId, amount);
         LetterOfCredit lc = getLCById(lcId);
 
+        // LC-004 drawing preconditions
+        if (lc.getStatus() != LetterOfCreditStatus.ACTIVE) {
+            logger.warn("Drawing rejected: LC='{}' is in status '{}' (must be ACTIVE)", lc.getLcNumber(),
+                    lc.getStatus());
+            throw new BadRequestException("Drawings can only be presented against an ACTIVE Letter of Credit");
+        }
+        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
+            logger.warn("Drawing rejected: invalid amount={} for LC='{}'", amount, lc.getLcNumber());
+            throw new BadRequestException("Drawing amount must be greater than zero");
+        }
+        BigDecimal drawn = lc.getDrawnAmount() == null ? BigDecimal.ZERO : lc.getDrawnAmount();
+        BigDecimal availableBalance = lc.getAmount().subtract(drawn);
+        if (amount.compareTo(availableBalance) > 0) {
+            logger.warn("Drawing rejected: amount={} exceeds available LC balance={} for LC='{}'", amount,
+                    availableBalance, lc.getLcNumber());
+            throw new BadRequestException(
+                    "Drawing amount exceeds the available Letter of Credit balance. Available: " + availableBalance);
+        }
+
         LCDrawing drawing = new LCDrawing();
         drawing.setLc(lc);
         drawing.setDrawingRef("DRW-" + lc.getLcNumber() + "-" + System.currentTimeMillis() % 10000);
@@ -363,10 +467,21 @@ public class LetterOfCreditServiceImpl implements LetterOfCreditService {
             logger.info("Facility limit released after LC drawing payment: drawingRef='{}', released={}, facilityId={}",
                     drawing.getDrawingRef(), releaseAmount, facility.getId());
 
-            lc.setStatus(LetterOfCreditStatus.DRAWN);
+            // LC-004 balance tracking: accumulate drawn amount
+            BigDecimal drawn = lc.getDrawnAmount() == null ? BigDecimal.ZERO : lc.getDrawnAmount();
+            drawn = drawn.add(drawing.getAmount());
+            lc.setDrawnAmount(drawn);
+
+            // Only mark DRAWN when the LC is fully utilized; otherwise it stays ACTIVE
+            if (drawn.compareTo(lc.getAmount()) >= 0) {
+                lc.setStatus(LetterOfCreditStatus.DRAWN);
+                logger.info("LC fully utilized and marked DRAWN: lcNumber='{}', drawnAmount={}, amount={}",
+                        lc.getLcNumber(), drawn, lc.getAmount());
+            } else {
+                logger.info("LC partially drawn, remains ACTIVE: lcNumber='{}', drawnAmount={}, amount={}",
+                        lc.getLcNumber(), drawn, lc.getAmount());
+            }
             lcRepository.save(lc);
-            logger.info("LC marked DRAWN: lcNumber='{}' after drawing payment drawingRef='{}'",
-                    lc.getLcNumber(), drawing.getDrawingRef());
 
             auditLogService.log(null, username, "LC_DRAWING_PAID",
                     "Paid drawing " + drawing.getDrawingRef() + " of " + drawing.getAmount() + " USD. Released limit.",
@@ -376,6 +491,101 @@ public class LetterOfCreditServiceImpl implements LetterOfCreditService {
         LCDrawing result = drawingRepository.save(drawing);
         logger.info("LC drawing processed: drawingRef='{}', finalStatus='{}'", drawing.getDrawingRef(), status);
         return result;
+    }
+
+    // ─── Closure & Expiry (LC-005) ──────────────────────────────────────────────
+
+    @Transactional
+    public LetterOfCredit closeLc(Long id, Principal principal) {
+        String username = principal.getName();
+        logger.info("LC closure requested by user='{}': lcId={}", username, id);
+        LetterOfCredit lc = getLCById(id);
+
+        // No outstanding obligations: reject if any drawing is still mid-flight
+        boolean midDrawing = drawingRepository.findByLcIdOrderByPresentationDateDesc(id).stream()
+                .anyMatch(d -> d.getStatus() == LCDrawingStatus.PENDING_REVIEW
+                        || d.getStatus() == LCDrawingStatus.DISCREPANT
+                        || d.getStatus() == LCDrawingStatus.APPROVED);
+        if (midDrawing) {
+            logger.warn("LC closure rejected: LC='{}' has outstanding drawings under review/approval", lc.getLcNumber());
+            throw new BadRequestException(
+                    "Letter of Credit has outstanding drawing obligations and cannot be closed");
+        }
+        if (lc.getStatus() == LetterOfCreditStatus.CLOSED) {
+            logger.warn("LC closure rejected: LC='{}' is already CLOSED", lc.getLcNumber());
+            throw new BadRequestException("Letter of Credit is already closed");
+        }
+
+        releaseRemainingFacilityLimit(lc);
+
+        lc.setStatus(LetterOfCreditStatus.CLOSED);
+        LetterOfCredit saved = lcRepository.save(lc);
+        logger.info("LC closed: lcNumber='{}', by user='{}'", lc.getLcNumber(), username);
+
+        notificationRepository.save(new Notification(
+                lc.getClient().getId(),
+                "Letter of Credit Closed",
+                "Your Letter of Credit " + lc.getLcNumber() + " has been CLOSED.",
+                "INFO"));
+
+        auditLogService.log(null, username, "LC_CLOSED",
+                "Closed LC " + lc.getLcNumber() + ". Released remaining facility limit.", null);
+
+        return saved;
+    }
+
+    @Transactional
+    public int expireLcsPastExpiry() {
+        LocalDate today = LocalDate.now();
+        // expiryDate <= today  ==  expiryDate before (today + 1 day)
+        List<LetterOfCredit> expiring = lcRepository.findByStatusAndExpiryDateBefore(
+                LetterOfCreditStatus.ACTIVE, today.plusDays(1));
+        logger.info("Auto-expiry sweep: found {} ACTIVE LCs past expiry (as of {})", expiring.size(), today);
+
+        int count = 0;
+        for (LetterOfCredit lc : expiring) {
+            releaseRemainingFacilityLimit(lc);
+            lc.setStatus(LetterOfCreditStatus.EXPIRED);
+            lcRepository.save(lc);
+
+            notificationRepository.save(new Notification(
+                    lc.getClient().getId(),
+                    "Letter of Credit Expired",
+                    "Your Letter of Credit " + lc.getLcNumber() + " has EXPIRED as of " + today + ".",
+                    "WARNING"));
+
+            auditLogService.log(null, "SYSTEM", "LC_AUTO_EXPIRED",
+                    "Auto-expired LC " + lc.getLcNumber() + " (expiryDate=" + lc.getExpiryDate()
+                            + "). Released remaining facility limit.",
+                    null);
+            count++;
+            logger.info("LC auto-expired: lcNumber='{}', expiryDate={}", lc.getLcNumber(), lc.getExpiryDate());
+        }
+        logger.info("Auto-expiry sweep complete: {} LCs expired", count);
+        return count;
+    }
+
+    /**
+     * Releases the still-blocked (un-drawn) portion of an LC's amount back to its
+     * credit facility. Safe to call for any LC status; only the outstanding
+     * exposure (amount - drawnAmount) is released, bounded by the facility's
+     * current utilization.
+     */
+    private void releaseRemainingFacilityLimit(LetterOfCredit lc) {
+        CreditFacility facility = lc.getCreditFacility();
+        if (facility == null) {
+            return;
+        }
+        BigDecimal drawn = lc.getDrawnAmount() == null ? BigDecimal.ZERO : lc.getDrawnAmount();
+        BigDecimal remaining = lc.getAmount().subtract(drawn);
+        if (remaining.compareTo(BigDecimal.ZERO) <= 0) {
+            return;
+        }
+        BigDecimal releaseAmount = remaining.min(facility.getUtilizedAmount());
+        facility.setUtilizedAmount(facility.getUtilizedAmount().subtract(releaseAmount));
+        facilityRepository.save(facility);
+        logger.info("Released remaining facility limit for LC='{}': released={}, facilityId={}, newUtilized={}",
+                lc.getLcNumber(), releaseAmount, facility.getId(), facility.getUtilizedAmount());
     }
 
     // ─── Getters ──────────────────────────────────────────────────────────────

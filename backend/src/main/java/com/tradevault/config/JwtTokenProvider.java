@@ -12,6 +12,7 @@ import org.springframework.stereotype.Component;
 import java.security.Key;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 @Component
@@ -36,11 +37,28 @@ public class JwtTokenProvider {
     }
 
     public String generateToken(String username, String role) {
+        return generateToken(username, role, null, null);
+    }
+
+    /**
+     * Builds a signed JWT with the enriched claim set required by the enterprise spec.
+     * The subject remains the username so the authentication filter and TradeSecurityService
+     * keep working; the additional claims (userId, email, roles) are informational.
+     *
+     * @param username the authenticated username (kept as the JWT subject)
+     * @param role     the user's primary role (e.g. CLIENT, ADMIN)
+     * @param userId   the numeric user id (nullable)
+     * @param email    the user's email (nullable)
+     */
+    public String generateToken(String username, String role, Long userId, String email) {
         Date now = new Date();
         Date expiryDate = new Date(now.getTime() + jwtExpirationInMs);
 
         Map<String, Object> claims = new HashMap<>();
         claims.put("role", role);
+        claims.put("userId", userId);
+        claims.put("email", email);
+        claims.put("roles", role != null ? List.of(role) : List.of());
 
         return Jwts.builder()
                 .setClaims(claims)

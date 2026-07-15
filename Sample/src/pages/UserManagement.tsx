@@ -1,12 +1,16 @@
 import React, { useState, useEffect, FormEvent } from 'react';
 import api from '../api/axios';
+import { useAuth } from '../context/AuthContext';
+import toast from 'react-hot-toast';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Users, Search, RefreshCw, Edit, Trash2, ShieldCheck, X,
-  UserCheck, ShieldAlert, Building, User2
+  Users, Search, RefreshCw, Edit, Trash2, X,
+  UserCheck, ShieldAlert, Building, User2, Lock
 } from 'lucide-react';
 
 export default function UserManagement() {
+  const { user: currentUser } = useAuth();
+  const isAdmin = currentUser?.role === 'ADMIN';
   const [users, setUsers] = useState<any[]>([]);
   const [clients, setClients] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -32,16 +36,18 @@ export default function UserManagement() {
 
       const clientRes = await api.get('/corporates/clients');
       setClients(clientRes.data.data || []);
-    } catch (e) {
-      console.error('Error fetching users and clients', e);
+    } catch (err: any) {
+      console.error('Error fetching users and clients', err);
+      toast.error(err.response?.data?.message || 'Failed to load users.');
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchUsersAndClients();
-  }, []);
+    if (isAdmin) fetchUsersAndClients();
+    else setLoading(false);
+  }, [isAdmin]);
 
   const handleQuickStatus = async (user: any, newStatus: string) => {
     try {
@@ -52,21 +58,23 @@ export default function UserManagement() {
         status: newStatus,
         corporateClientId: user.corporateClient?.id || null
       });
+      toast.success(`${user.username} set to ${newStatus}.`);
       fetchUsersAndClients();
-    } catch (e) {
-      console.error('Error updating status', e);
-      alert('Failed to update status');
+    } catch (err: any) {
+      console.error('Error updating status', err);
+      toast.error(err.response?.data?.message || 'Failed to update status.');
     }
   };
 
-  const handleDelete = async (userId: number) => {
-    if (!window.confirm('Are you sure you want to delete this user?')) return;
+  const handleDelete = async (user: any) => {
+    if (!window.confirm(`Are you sure you want to permanently delete user "${user.username}"? This action cannot be undone.`)) return;
     try {
-      await api.delete(`/users/${userId}`);
+      await api.delete(`/users/${user.id}`);
+      toast.success(`User ${user.username} deleted.`);
       fetchUsersAndClients();
-    } catch (e) {
-      console.error('Error deleting user', e);
-      alert('Failed to delete user');
+    } catch (err: any) {
+      console.error('Error deleting user', err);
+      toast.error(err.response?.data?.message || 'Failed to delete user.');
     }
   };
 
@@ -89,13 +97,16 @@ export default function UserManagement() {
         email: editForm.email,
         role: editForm.role,
         status: editForm.status,
-        corporateClientId: editForm.corporateClientId ? parseInt(editForm.corporateClientId) : null
+        corporateClientId: editForm.role === 'CLIENT' && editForm.corporateClientId
+          ? parseInt(editForm.corporateClientId)
+          : null
       });
+      toast.success('User authority updated.');
       setEditingUser(null);
       fetchUsersAndClients();
-    } catch (e) {
-      console.error('Error updating user details', e);
-      alert('Failed to update user details');
+    } catch (err: any) {
+      console.error('Error updating user details', err);
+      toast.error(err.response?.data?.message || 'Failed to update user details.');
     }
   };
 
@@ -112,10 +123,24 @@ export default function UserManagement() {
     const badges: Record<string, string> = {
       ACTIVE: 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20',
       PENDING: 'bg-amber-500/10 text-amber-550 border border-amber-500/20 animate-pulse',
-      SUSPENDED: 'bg-rose-500/10 text-rose-500 border border-rose-500/20'
+      SUSPENDED: 'bg-rose-500/10 text-rose-500 border border-rose-500/20',
+      LOCKED: 'bg-rose-500/10 text-rose-500 border border-rose-500/20',
+      INACTIVE: 'bg-slate-500/10 text-slate-400 border border-slate-500/20'
     };
     return badges[status] || 'bg-slate-500/10 text-slate-500';
   };
+
+  if (!isAdmin) {
+    return (
+      <div className="flex flex-col items-center justify-center py-24 text-center space-y-3">
+        <div className="h-14 w-14 rounded-2xl bg-rose-500/10 flex items-center justify-center border border-rose-500/20">
+          <Lock className="h-7 w-7 text-rose-500" />
+        </div>
+        <p className="font-bold text-slate-600 dark:text-slate-300">Access Restricted</p>
+        <p className="text-xs text-slate-400 max-w-xs">Identity &amp; Access Governance is available to administrators only.</p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -154,6 +179,8 @@ export default function UserManagement() {
           <option value="ACTIVE">ACTIVE</option>
           <option value="PENDING">PENDING</option>
           <option value="SUSPENDED">SUSPENDED</option>
+          <option value="LOCKED">LOCKED</option>
+          <option value="INACTIVE">INACTIVE</option>
         </select>
 
         <select
@@ -252,7 +279,7 @@ export default function UserManagement() {
 
                       {u.username !== 'admin' && (
                         <button
-                          onClick={() => handleDelete(u.id)}
+                          onClick={() => handleDelete(u)}
                           className="p-1.5 rounded-lg border border-rose-500/10 hover:bg-rose-500/5 text-rose-500 transition-colors inline-flex items-center"
                         >
                           <Trash2 className="h-4 w-4" />
@@ -344,6 +371,8 @@ export default function UserManagement() {
                       <option value="ACTIVE">ACTIVE</option>
                       <option value="PENDING">PENDING</option>
                       <option value="SUSPENDED">SUSPENDED</option>
+                      <option value="LOCKED">LOCKED</option>
+                      <option value="INACTIVE">INACTIVE</option>
                     </select>
                   </div>
                 </div>

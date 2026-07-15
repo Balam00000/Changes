@@ -48,6 +48,9 @@ public class BGClaim {
     @Column(name = "payment_details", columnDefinition = "TEXT")
     private String paymentDetails;
 
+    @Column(name = "payment_reference", length = 50)
+    private String paymentReference;
+
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt = LocalDateTime.now();
 

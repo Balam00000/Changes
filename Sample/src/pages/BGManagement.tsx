@@ -1,6 +1,7 @@
 import React, { useState, useEffect, FormEvent } from 'react';
 import { useAuth } from '../context/AuthContext';
 import api from '../api/axios';
+import toast from 'react-hot-toast';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Award, Plus, Search, RefreshCw, X, CheckCircle, 
@@ -16,7 +17,10 @@ export default function BGManagement() {
   const isTreasury = user?.role === 'TREASURY';
   const isAdmin  = user?.role === 'ADMIN';
   const corporateClientId = user?.corporateClient?.id ?? null;
+  // Matches @PreAuthorize on PUT /bgs/{id}/status (OPERATIONS, RELATIONSHIP_MANAGER, TREASURY, ADMIN)
   const canUpdateStatus = isOps || isRM || isTreasury || isAdmin;
+  // Matches @PreAuthorize on POST /bgs/{id}/claims and PUT /bgs/claims/{claimId} (OPERATIONS, TREASURY, ADMIN)
+  const canManageClaims = isOps || isTreasury || isAdmin;
   
   // Data State
   const [bgs, setBgs] = useState<any[]>([]);
@@ -99,30 +103,42 @@ export default function BGManagement() {
     e.preventDefault();
     try {
       if (isClient && !corporateClientId) {
-        alert('Your account has not been mapped to a corporate client yet. Please ask your administrator to assign your corporate client in User Management.');
+        toast.error('Your account has not been mapped to a corporate client yet. Please ask your administrator to assign your corporate client in User Management.');
         return;
       }
       if (facilities.length === 0) {
-        alert('No active Guarantee Facility found for your account. Please contact your Relationship Manager to set up a guarantee facility.');
+        toast.error('No active Guarantee Facility found for your account. Please contact your Relationship Manager to set up a guarantee facility.');
         return;
       }
       const selectedFacility = facilities.find(f => f.id === parseInt(newBg.creditFacilityId)) || facilities[0];
       const clientId = corporateClientId || selectedFacility?.client?.id;
       const facilityId = selectedFacility?.id;
-      
+
       if (!clientId || !facilityId) {
-        alert('Unable to determine corporate client or guarantee facility. Please contact your administrator.');
+        toast.error('Unable to determine corporate client or guarantee facility. Please contact your administrator.');
         return;
       }
 
-      const res = await api.post(`/bgs?clientId=${clientId}&facilityId=${facilityId}`, newBg);
+      // POST /bgs expects clientId & facilityId as @RequestParam and a BankGuarantee entity body.
+      // Send only real entity fields (creditFacilityId is passed as a query param, not a body field).
+      const payload = {
+        bgType: newBg.bgType,
+        amount: parseFloat(newBg.amount),
+        currency: newBg.currency,
+        beneficiaryName: newBg.beneficiaryName,
+        expiryDate: newBg.expiryDate,
+        termsConditions: newBg.termsConditions
+      };
+
+      const res = await api.post(`/bgs?clientId=${clientId}&facilityId=${facilityId}`, payload);
       setBgs(prev => [res.data.data, ...prev]);
       setShowCreateModal(false);
       resetCreateForm();
+      toast.success(`Bank Guarantee draft ${res.data.data?.bgNumber || ''} created.`);
       fetchBgs();
     } catch (e: any) {
       console.error(e);
-      alert(e.response?.data?.message || 'Error creating BG application');
+      toast.error(e.response?.data?.message || 'Error creating BG application');
     }
   };
 
@@ -137,14 +153,16 @@ export default function BGManagement() {
       if (selectedBg?.id === bgId) {
         setSelectedBg(updatedBg ?? { ...selectedBg, status: newStatus });
       }
+      toast.success(`Guarantee status updated to ${newStatus}.`);
       fetchBgs();
     } catch (e: any) {
       console.error(e);
       const msg = e.response?.data?.message || e.message || 'Failed to update status.';
       if (e.response?.status === 403 && msg.includes('COMPLIANCE_HOLD')) {
         setComplianceHoldMsg(msg);
+        toast.error('Compliance hold: status change blocked pending sanctions clearance.');
       } else {
-        alert('Failed to update BG status: ' + msg);
+        toast.error('Failed to update BG status: ' + msg);
       }
     }
   };
@@ -159,26 +177,42 @@ export default function BGManagement() {
       if (selectedBg?.id === bgId) {
         setSelectedBg(updatedBg ?? { ...selectedBg, status: 'PENDING_APPROVAL' });
       }
+      toast.success('Guarantee submitted for approval review.');
       fetchBgs();
     } catch (e: any) {
       console.error(e);
-      alert('Failed to submit for approval. ' + (e.response?.data?.message || ''));
+      toast.error('Failed to submit for approval. ' + (e.response?.data?.message || ''));
     }
   };
 
+  // POST /bgs/{id}/claims  body { amount, paymentDetails }  (OPERATIONS/TREASURY/ADMIN; BG must be ACTIVE)
   const handleClaimSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!selectedBg) return;
     try {
       const res = await api.post(`/bgs/${selectedBg.id}/claims`, {
         amount: parseFloat(claim.amount),
         paymentDetails: claim.paymentDetails
       });
-      alert(`Guarantee Breach Claim ${res.data.data.claimRef} submitted successfully! Operations desk has been alerted.`);
+      toast.success(`Breach claim ${res.data.data?.claimRef || ''} filed successfully.`);
       setShowClaimModal(false);
+      setClaim({ claimRef: '', amount: '', paymentDetails: '' });
       fetchBgs();
-    } catch (e) {
+    } catch (e: any) {
       console.error(e);
-      alert('Error presenting breach claim');
+      toast.error(e.response?.data?.message || 'Error presenting breach claim');
+    }
+  };
+
+  // PUT /bgs/claims/{claimId}  body { status }  (APPROVED -> claim HONOURED + BG DISCHARGED; REJECTED)
+  const handleProcessClaim = async (claimId: number, status: string) => {
+    try {
+      await api.put(`/bgs/claims/${claimId}`, { status });
+      toast.success(`Claim ${status === 'APPROVED' ? 'honoured' : status.toLowerCase()}.`);
+      fetchBgs();
+    } catch (e: any) {
+      console.error(e);
+      toast.error(e.response?.data?.message || 'Failed to process claim');
     }
   };
 
@@ -221,8 +255,8 @@ export default function BGManagement() {
     const types: Record<string, string> = {
       PERFORMANCE_BOND: 'Performance Bond',
       BID_BOND: 'Bid Bond',
-      FINANCIAL_GUARANTEE: 'Financial Guarantee',
-      WARRANTY_BOND: 'Warranty Bond'
+      ADVANCE_PAYMENT: 'Advance Payment Guarantee',
+      FINANCIAL: 'Financial Guarantee'
     };
     return types[type] || type;
   };
@@ -296,8 +330,8 @@ export default function BGManagement() {
           <option value="">All Types</option>
           <option value="PERFORMANCE_BOND">Performance Bond</option>
           <option value="BID_BOND">Bid Bond</option>
-          <option value="FINANCIAL_GUARANTEE">Financial Guarantee</option>
-          <option value="WARRANTY_BOND">Warranty Bond</option>
+          <option value="ADVANCE_PAYMENT">Advance Payment Guarantee</option>
+          <option value="FINANCIAL">Financial Guarantee</option>
         </select>
 
         <select
@@ -418,19 +452,15 @@ export default function BGManagement() {
               <div className="border-t dark:border-slate-800 pt-4 space-y-3">
                 <div className="flex justify-between items-center">
                   <h5 className="font-bold text-xs uppercase tracking-wider text-slate-400">Claims Log</h5>
-                  {isClient && selectedBg.status === 'ACTIVE' && (
+                  {canManageClaims && selectedBg.status === 'ACTIVE' && (
                     <button
                       onClick={() => {
-                        setClaim({
-                          claimRef: 'CLM-' + Math.floor(Math.random() * 90000 + 10000),
-                          amount: '',
-                          paymentDetails: ''
-                        });
+                        setClaim({ claimRef: '', amount: '', paymentDetails: '' });
                         setShowClaimModal(true);
                       }}
                       className="px-2.5 py-1 rounded-lg bg-rose-500 hover:bg-rose-600 text-white font-bold text-[10px] transition-colors"
                     >
-                      Present Claim
+                      File Claim
                     </button>
                   )}
                 </div>
@@ -445,7 +475,31 @@ export default function BGManagement() {
                           <span className="font-mono text-rose-500">{cl.claimRef}</span>
                           <span className="text-slate-400">USD {cl.amount.toLocaleString()}</span>
                         </div>
+                        <div className="flex items-center gap-2 mt-1">
+                          <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-slate-500/10 text-slate-500 border border-slate-500/20">
+                            {cl.status}
+                          </span>
+                          {cl.paymentReference && (
+                            <span className="text-[9px] font-mono text-emerald-500">Pay ref: {cl.paymentReference}</span>
+                          )}
+                        </div>
                         <p className="text-[10px] text-slate-500 mt-1">Payment Instructions: {cl.paymentDetails}</p>
+                        {canManageClaims && (cl.status === 'PENDING' || cl.status === 'UNDER_REVIEW' || cl.status === 'RECEIVED') && (
+                          <div className="flex gap-2 mt-2">
+                            <button
+                              onClick={() => handleProcessClaim(cl.id, 'APPROVED')}
+                              className="flex-1 px-2 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-[10px] transition-colors"
+                            >
+                              Honour Claim
+                            </button>
+                            <button
+                              onClick={() => handleProcessClaim(cl.id, 'REJECTED')}
+                              className="px-2 py-1 rounded-lg bg-rose-500 hover:bg-rose-600 text-white font-bold text-[10px] transition-colors"
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -490,11 +544,28 @@ export default function BGManagement() {
                 )}
 
                 {canUpdateStatus && selectedBg.status === 'ACTIVE' && (
-                  <button 
-                    onClick={() => handleStatusUpdate(selectedBg.id, 'RELEASED')}
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => handleStatusUpdate(selectedBg.id, 'RELEASED')}
+                      className="flex-1 px-3.5 py-2.5 rounded-xl border dark:border-slate-800 border-slate-200 dark:bg-slate-950/20 bg-white hover:bg-slate-50 dark:hover:bg-slate-800 font-bold text-xs text-slate-500 dark:text-slate-400 transition-colors"
+                    >
+                      Release Guarantee
+                    </button>
+                    <button
+                      onClick={() => handleStatusUpdate(selectedBg.id, 'EXPIRED')}
+                      className="flex-1 px-3.5 py-2.5 rounded-xl border dark:border-slate-800 border-slate-200 dark:bg-slate-950/20 bg-white hover:bg-slate-50 dark:hover:bg-slate-800 font-bold text-xs text-slate-500 dark:text-slate-400 transition-colors"
+                    >
+                      Mark Expired
+                    </button>
+                  </div>
+                )}
+
+                {canUpdateStatus && (selectedBg.status === 'RELEASED' || selectedBg.status === 'EXPIRED') && (
+                  <button
+                    onClick={() => handleStatusUpdate(selectedBg.id, 'CLOSED')}
                     className="w-full px-3.5 py-2.5 rounded-xl border dark:border-slate-800 border-slate-200 dark:bg-slate-950/20 bg-white hover:bg-slate-50 dark:hover:bg-slate-800 font-bold text-xs text-slate-500 dark:text-slate-400 transition-colors"
                   >
-                    Release / Discharge Guarantee
+                    Close Guarantee File
                   </button>
                 )}
               </div>
@@ -545,8 +616,8 @@ export default function BGManagement() {
                     >
                       <option value="PERFORMANCE_BOND">Performance Bond</option>
                       <option value="BID_BOND">Bid Bond</option>
-                      <option value="FINANCIAL_GUARANTEE">Financial Guarantee</option>
-                      <option value="WARRANTY_BOND">Warranty Bond</option>
+                      <option value="ADVANCE_PAYMENT">Advance Payment Guarantee</option>
+                      <option value="FINANCIAL">Financial Guarantee</option>
                     </select>
                   </div>
                   <div className="space-y-1">
@@ -649,8 +720,8 @@ export default function BGManagement() {
                   <input
                     type="text"
                     disabled
-                    value={claim.claimRef}
-                    className="w-full px-4 py-2.5 rounded-xl border dark:border-slate-800 border-slate-200 dark:bg-slate-950 bg-slate-50/50 font-mono text-xs focus:outline-none"
+                    value="Auto-generated on submission"
+                    className="w-full px-4 py-2.5 rounded-xl border dark:border-slate-800 border-slate-200 dark:bg-slate-950 bg-slate-50/50 font-mono text-xs italic text-slate-400 focus:outline-none"
                   />
                 </div>
 

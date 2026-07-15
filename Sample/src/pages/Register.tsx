@@ -33,7 +33,7 @@ export default function Register() {
         navigate('/login');
       }, 2500);
     } catch (err: any) {
-      setErrorMsg(err.message || 'Onboarding registration failed. Username/Email might be in use.');
+      setErrorMsg(err.response?.data?.message || 'Onboarding registration failed. Username/Email might be in use.');
     } finally {
       setLoading(false);
     }

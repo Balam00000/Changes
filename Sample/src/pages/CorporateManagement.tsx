@@ -4,9 +4,9 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   Building2, Plus, RefreshCw, X, ChevronDown, ChevronUp,
   Pencil, Search, AlertTriangle, CreditCard,
-  Globe2, Hash, DollarSign,
-  ShieldCheck, Trash2, Eye
+  Globe2, Hash, ShieldCheck, Eye
 } from 'lucide-react';
+import toast from 'react-hot-toast';
 import api from '../api/axios';
 
 const FACILITY_TYPES = [
@@ -16,18 +16,32 @@ const FACILITY_TYPES = [
 ];
 
 const CURRENCIES = ['USD', 'EUR', 'GBP', 'AED', 'SAR', 'INR', 'SGD', 'CHF'];
-const CLIENT_STATUSES = ['ACTIVE', 'SUSPENDED', 'INACTIVE'];
+// Matches backend enum CorporateClientStatus
+const CLIENT_STATUSES = ['ACTIVE', 'RESTRICTED', 'BLACKLISTED'];
+// Matches backend enum KYCStatus
+const KYC_STATUSES = ['PENDING', 'VERIFIED', 'EXPIRED'];
+// Matches backend enum CreditFacilityStatus
+const FACILITY_STATUSES = ['ACTIVE', 'SUSPENDED', 'EXPIRED'];
 
 const fmtMoney = (n: number | string) =>
-  Number(n).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+  Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 
 const statusBadge = (s: string) => {
   const map: Record<string, string> = {
     ACTIVE: 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20',
-    SUSPENDED: 'bg-rose-500/10 text-rose-500 border border-rose-500/20',
-    INACTIVE: 'bg-slate-500/10 text-slate-400 border border-slate-500/20',
+    RESTRICTED: 'bg-amber-500/10 text-amber-500 border border-amber-500/20',
+    BLACKLISTED: 'bg-rose-500/10 text-rose-500 border border-rose-500/20',
   };
-  return map[s] || map.INACTIVE;
+  return map[s] || 'bg-slate-500/10 text-slate-400 border border-slate-500/20';
+};
+
+const kycBadge = (s: string) => {
+  const map: Record<string, string> = {
+    VERIFIED: 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20',
+    PENDING: 'bg-amber-500/10 text-amber-500 border border-amber-500/20',
+    EXPIRED: 'bg-rose-500/10 text-rose-500 border border-rose-500/20',
+  };
+  return map[s] || 'bg-slate-500/10 text-slate-400 border border-slate-500/20';
 };
 
 const facilityBadge = (s: string) => {
@@ -67,6 +81,8 @@ export default function CorporateManagement() {
   const { user } = useAuth();
   const isAdmin = user?.role === 'ADMIN';
   const isRM = user?.role === 'RELATIONSHIP_MANAGER';
+  // Backend restricts corporate/facility writes to ADMIN only.
+  const canWrite = isAdmin;
 
   // State
   const [clients, setClients] = useState<any[]>([]);
@@ -85,7 +101,8 @@ export default function CorporateManagement() {
 
   // Forms
   const [clientForm, setClientForm] = useState<any>({
-    companyName: '', country: '', taxId: '', creditLimit: '', status: 'ACTIVE', relationshipManagerId: ''
+    companyName: '', country: '', taxId: '', creditLimit: '', status: 'ACTIVE',
+    kycStatus: 'PENDING', relationshipManagerId: ''
   });
   const [relationshipManagers, setRelationshipManagers] = useState<any[]>([]);
   const [facilityForm, setFacilityForm] = useState<any>({
@@ -101,8 +118,9 @@ export default function CorporateManagement() {
       setLoading(true);
       const res = await api.get('/corporates');
       setClients(res.data.data || []);
-    } catch (e) {
-      console.error(e);
+    } catch (err: any) {
+      console.error(err);
+      toast.error(err.response?.data?.message || 'Failed to load corporate clients.');
     } finally {
       setLoading(false);
     }
@@ -114,8 +132,8 @@ export default function CorporateManagement() {
       const res = await api.get('/users');
       const users = res.data.data || [];
       setRelationshipManagers(users.filter((u: any) => u.role === 'RELATIONSHIP_MANAGER'));
-    } catch (e) {
-      console.error(e);
+    } catch (err: any) {
+      console.error(err);
     }
   };
 
@@ -124,8 +142,9 @@ export default function CorporateManagement() {
       setLoadingFacilities(prev => ({ ...prev, [clientId]: true }));
       const res = await api.get(`/corporates/${clientId}/facilities`);
       setClientFacilities(prev => ({ ...prev, [clientId]: res.data.data || [] }));
-    } catch (e) {
-      console.error(e);
+    } catch (err: any) {
+      console.error(err);
+      toast.error(err.response?.data?.message || 'Failed to load credit facilities.');
     } finally {
       setLoadingFacilities(prev => ({ ...prev, [clientId]: false }));
     }
@@ -152,7 +171,8 @@ export default function CorporateManagement() {
   const openCreateClient = () => {
     setEditClient(null);
     setClientForm({
-      companyName: '', country: '', taxId: '', creditLimit: '0', status: 'ACTIVE', relationshipManagerId: ''
+      companyName: '', country: '', taxId: '', creditLimit: '0', status: 'ACTIVE',
+      kycStatus: 'PENDING', relationshipManagerId: ''
     });
     setFormError('');
     setShowClientModal(true);
@@ -166,7 +186,8 @@ export default function CorporateManagement() {
       taxId: c.taxId,
       creditLimit: c.creditLimit,
       status: c.status,
-      relationshipManagerId: c.relationshipManager?.id || ''
+      kycStatus: c.kycStatus || 'PENDING',
+      relationshipManagerId: c.relationshipManagerId || ''
     });
     setFormError('');
     setShowClientModal(true);
@@ -179,31 +200,25 @@ export default function CorporateManagement() {
     try {
       const payload = {
         ...clientForm,
+        creditLimit: parseFloat(clientForm.creditLimit) || 0,
         relationshipManagerId: clientForm.relationshipManagerId ? parseInt(clientForm.relationshipManagerId) : null
       };
       if (editClient) {
         await api.put(`/corporates/${editClient.id}`, payload);
+        toast.success('Corporate client updated.');
       } else {
         await api.post('/corporates', payload);
+        toast.success('Corporate client created.');
       }
       setShowClientModal(false);
       fetchClients();
     } catch (err: any) {
       console.error(err);
-      setFormError(err.response?.data?.message || 'Failed to save corporate client.');
+      const msg = err.response?.data?.message || 'Failed to save corporate client.';
+      setFormError(msg);
+      toast.error(msg);
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleDeleteClient = async (id: number) => {
-    if (!window.confirm('Are you sure you want to delete this corporate client? All facilities must be deleted first.')) return;
-    try {
-      await api.delete(`/corporates/${id}`);
-      fetchClients();
-    } catch (err: any) {
-      console.error(err);
-      alert(err.response?.data?.message || 'Failed to delete client.');
     }
   };
 
@@ -237,29 +252,27 @@ export default function CorporateManagement() {
     setFormError('');
     setSaving(true);
     try {
+      const payload = {
+        ...facilityForm,
+        limitAmount: parseFloat(facilityForm.limitAmount) || 0
+      };
       if (editFacility) {
-        await api.put(`/corporates/facilities/${editFacility.id}`, facilityForm);
+        await api.put(`/corporates/facilities/${editFacility.id}`, payload);
+        toast.success('Credit facility updated.');
       } else {
-        await api.post(`/corporates/${facilityForClient.id}/facilities`, facilityForm);
+        // Backend expects clientId as a request param, facility fields in the body.
+        await api.post('/corporates/facilities', payload, { params: { clientId: facilityForClient.id } });
+        toast.success('Credit facility created.');
       }
       setShowFacilityModal(false);
       fetchFacilitiesForClient(facilityForClient.id);
     } catch (err: any) {
       console.error(err);
-      setFormError(err.response?.data?.message || 'Failed to save facility.');
+      const msg = err.response?.data?.message || 'Failed to save facility.';
+      setFormError(msg);
+      toast.error(msg);
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleDeleteFacility = async (clientId: number, facId: number) => {
-    if (!window.confirm('Delete this credit facility? This action will fail if there are active drawings or guarantees attached.')) return;
-    try {
-      await api.delete(`/corporates/facilities/${facId}`);
-      fetchFacilitiesForClient(clientId);
-    } catch (err: any) {
-      console.error(err);
-      alert(err.response?.data?.message || 'Failed to delete credit facility.');
     }
   };
 
@@ -281,7 +294,7 @@ export default function CorporateManagement() {
           <button onClick={fetchClients} className="p-2.5 rounded-xl border dark:border-slate-800 border-slate-200 dark:bg-slate-950/20 bg-white hover:bg-slate-100 transition-colors">
             <RefreshCw className="h-4 w-4" />
           </button>
-          {(isAdmin || isRM) && (
+          {canWrite && (
             <button
               onClick={openCreateClient}
               className="px-4 py-2.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-white font-bold text-xs transition-all flex items-center gap-1.5"
@@ -316,7 +329,7 @@ export default function CorporateManagement() {
           icon={Building2}
           title="No Corporate Clients found"
           subtitle="Add enterprise customers and map credit limits to unlock Letter of Credit / Bank Guarantee workspace applications."
-          action={(isAdmin || isRM) && <button onClick={openCreateClient} className="px-4 py-2 rounded-xl bg-brand-500 text-white text-xs font-bold hover:bg-brand-600">Create Client Profile</button>}
+          action={canWrite && <button onClick={openCreateClient} className="px-4 py-2 rounded-xl bg-brand-500 text-white text-xs font-bold hover:bg-brand-600">Create Client Profile</button>}
         />
       ) : (
         <div className="space-y-4">
@@ -324,7 +337,7 @@ export default function CorporateManagement() {
             const isExpanded = expandedClient === c.id;
             return (
               <div key={c.id} className="glass-card rounded-3xl overflow-hidden border dark:border-slate-900 border-slate-200/60 shadow-sm transition-all duration-300">
-                
+
                 {/* Client Main row */}
                 <div className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div className="flex items-start gap-4">
@@ -342,23 +355,19 @@ export default function CorporateManagement() {
                   </div>
 
                   <div className="flex items-center gap-3 self-end md:self-auto">
+                    <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold inline-flex items-center gap-1 ${kycBadge(c.kycStatus)}`}>
+                      <ShieldCheck className="h-3 w-3" /> KYC: {c.kycStatus || 'PENDING'}
+                    </span>
                     <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${statusBadge(c.status)}`}>{c.status}</span>
-                    
+
                     <div className="flex items-center gap-1.5">
-                      <button
-                        onClick={() => openEditClient(c)}
-                        className="p-2 rounded-xl border dark:border-slate-800 border-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 transition-colors"
-                        title="Edit Client"
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </button>
-                      {isAdmin && (
+                      {canWrite && (
                         <button
-                          onClick={() => handleDeleteClient(c.id)}
-                          className="p-2 rounded-xl border border-rose-500/20 hover:bg-rose-500/10 text-rose-500 transition-colors"
-                          title="Delete Client"
+                          onClick={() => openEditClient(c)}
+                          className="p-2 rounded-xl border dark:border-slate-800 border-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 transition-colors"
+                          title="Edit Client"
                         >
-                          <Trash2 className="h-4 w-4" />
+                          <Pencil className="h-4 w-4" />
                         </button>
                       )}
                       <button
@@ -384,7 +393,7 @@ export default function CorporateManagement() {
                       <div className="p-6 space-y-4">
                         <div className="flex justify-between items-center pb-2 border-b dark:border-slate-900/60 border-slate-200">
                           <h4 className="font-bold text-xs uppercase tracking-wider text-slate-450 dark:text-slate-400">Trade Finance Credit Facilities</h4>
-                          {(isAdmin || isRM) && (
+                          {canWrite && (
                             <button
                               onClick={() => openCreateFacility(c)}
                               className="px-2.5 py-1.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-white font-bold text-[10px] transition-colors flex items-center gap-1"
@@ -410,8 +419,8 @@ export default function CorporateManagement() {
                                       <span className={`px-2 py-0.5 rounded text-[8px] font-extrabold ${facilityBadge(fac.status)}`}>{fac.status}</span>
                                     </div>
                                     <div className="grid grid-cols-2 gap-2 text-[10px] text-slate-400 mt-2">
-                                      <div>Limit Amount: <strong className="text-slate-700 dark:text-slate-200">USD {fmtMoney(fac.limitAmount)}</strong></div>
-                                      <div>Utilized: <strong className="text-slate-750 dark:text-slate-200">USD {fmtMoney(fac.utilizedAmount)}</strong></div>
+                                      <div>Limit Amount: <strong className="text-slate-700 dark:text-slate-200">{fac.currency} {fmtMoney(fac.limitAmount)}</strong></div>
+                                      <div>Utilized: <strong className="text-slate-750 dark:text-slate-200">{fac.currency} {fmtMoney(fac.utilizedAmount)}</strong></div>
                                       <div className="col-span-2">Expiry Date: <strong className="text-slate-700 dark:text-slate-200">{fac.expiryDate}</strong></div>
                                     </div>
                                   </div>
@@ -422,10 +431,11 @@ export default function CorporateManagement() {
                                     </div>
                                     <div className="flex justify-between items-center mt-2">
                                       <span className="text-[9px] font-bold text-slate-455 dark:text-slate-400">{utilPct}% Utilized</span>
-                                      <div className="flex gap-1">
-                                        <button onClick={() => openEditFacility(c, fac)} className="p-1 rounded bg-slate-100 dark:bg-slate-800 text-slate-400 hover:text-slate-700"><Pencil className="h-3.5 w-3.5" /></button>
-                                        <button onClick={() => handleDeleteFacility(c.id, fac.id)} className="p-1 rounded bg-rose-500/10 text-rose-500 hover:bg-rose-500/20"><Trash2 className="h-3.5 w-3.5" /></button>
-                                      </div>
+                                      {canWrite && (
+                                        <div className="flex gap-1">
+                                          <button onClick={() => openEditFacility(c, fac)} className="p-1 rounded bg-slate-100 dark:bg-slate-800 text-slate-400 hover:text-slate-700"><Pencil className="h-3.5 w-3.5" /></button>
+                                        </div>
+                                      )}
                                     </div>
                                   </div>
                                 </div>
@@ -484,6 +494,13 @@ export default function CorporateManagement() {
                   </div>
                 </div>
 
+                <div className="space-y-1">
+                  <label className="font-bold text-slate-400">KYC Verification Status</label>
+                  <select value={clientForm.kycStatus} onChange={e => setClientForm({ ...clientForm, kycStatus: e.target.value })} className="w-full px-4 py-2.5 rounded-xl border dark:border-slate-800 border-slate-200 dark:bg-slate-950 bg-white text-xs focus:outline-none">
+                    {KYC_STATUSES.map(st => <option key={st} value={st}>{st}</option>)}
+                  </select>
+                </div>
+
                 {isAdmin && (
                   <div className="space-y-1">
                     <label className="font-bold text-slate-400">Relationship Manager Assignee</label>
@@ -526,7 +543,7 @@ export default function CorporateManagement() {
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-1">
                     <label className="font-bold text-slate-400">Limit Amount</label>
-                    <input type="number" placeholder="Limit" value={facilityForm.limitAmount} onChange={e => setFacilityForm({ ...facilityForm, limitAmount: parseFloat(e.target.value) || '' })} className="w-full px-4 py-2.5 rounded-xl border dark:border-slate-800 border-slate-200 dark:bg-slate-950 bg-white text-xs focus:outline-none" required />
+                    <input type="number" placeholder="Limit" value={facilityForm.limitAmount} onChange={e => setFacilityForm({ ...facilityForm, limitAmount: e.target.value })} className="w-full px-4 py-2.5 rounded-xl border dark:border-slate-800 border-slate-200 dark:bg-slate-950 bg-white text-xs focus:outline-none" required />
                   </div>
                   <div className="space-y-1">
                     <label className="font-bold text-slate-400">Currency</label>
@@ -543,9 +560,7 @@ export default function CorporateManagement() {
                   <div className="space-y-1">
                     <label className="font-bold text-slate-400">Status</label>
                     <select value={facilityForm.status} onChange={e => setFacilityForm({ ...facilityForm, status: e.target.value })} className="w-full px-4 py-2.5 rounded-xl border dark:border-slate-800 border-slate-200 dark:bg-slate-950 bg-white text-xs focus:outline-none">
-                      <option value="ACTIVE">ACTIVE</option>
-                      <option value="SUSPENDED">SUSPENDED</option>
-                      <option value="EXPIRED">EXPIRED</option>
+                      {FACILITY_STATUSES.map(st => <option key={st} value={st}>{st}</option>)}
                     </select>
                   </div>
                 </div>

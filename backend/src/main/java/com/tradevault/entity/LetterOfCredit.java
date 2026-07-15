@@ -41,6 +41,9 @@ public class LetterOfCredit {
     @Column(nullable = false, precision = 15, scale = 2)
     private BigDecimal amount;
 
+    @Column(name = "drawn_amount", precision = 15, scale = 2)
+    private BigDecimal drawnAmount = BigDecimal.ZERO;
+
     @Column(length = 3)
     private String currency = "USD";
 

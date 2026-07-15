@@ -9,12 +9,9 @@ public enum BankGuaranteeStatus {
     RELEASED,
     ISSUED,
     CLAIM_RECEIVED,
+    APPROVED,
+    REJECTED,
     EXTENDED,
     DISCHARGED,
-    Draft,
-    Issued,
-    ClaimReceived,
-    Extended,
-    Expired,
-    Discharged
+    CLOSED
 }

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import api from '../api/axios';
+import toast from 'react-hot-toast';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -9,7 +10,7 @@ import {
 import {
   TrendingUp, ShieldAlert, Award, FileText, FileSpreadsheet,
   Activity, ShieldCheck, Database, Landmark,
-  CheckCircle, ArrowUpRight, Clock, Percent, X
+  CheckCircle, ArrowUpRight, Clock, Percent, X, AlertTriangle
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { User } from '../types';
@@ -27,6 +28,8 @@ export default function Dashboard() {
     activeLcsCount: 0,
     activeBgsCount: 0,
     activeBillsCount: 0,
+    overdueAmount: 0,
+    overdueBillsCount: 0,
     totalScreenings: 0,
     openComplianceCases: 0
   });
@@ -188,8 +191,9 @@ export default function Dashboard() {
           const casesRes = await api.get('/compliance/cases');
           setCases((casesRes.data.data || []).slice(0, 5));
         }
-      } catch (e) {
+      } catch (e: any) {
         console.error('Error fetching dashboard summaries', e);
+        toast.error(e.response?.data?.message || 'Failed to load dashboard data');
       } finally {
         setLoading(false);
       }
@@ -339,6 +343,25 @@ export default function Dashboard() {
             <span>High match case investigation triggered</span>
           </div>
         </motion.div>
+      </div>
+
+      {/* OVERDUE EXPOSURE STRIP */}
+      <div className="glass-card p-5 rounded-3xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-l-4 border-l-rose-500">
+        <div className="flex items-center gap-3">
+          <div className="h-10 w-10 rounded-2xl bg-rose-500/10 flex items-center justify-center text-rose-500">
+            <AlertTriangle className="h-5 w-5" />
+          </div>
+          <div>
+            <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Overdue Export Bills</p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+              {stats?.overdueBillsCount || 0} bill{(stats?.overdueBillsCount || 0) === 1 ? '' : 's'} past maturity requiring follow-up
+            </p>
+          </div>
+        </div>
+        <div className="text-left sm:text-right">
+          <p className="text-2xl font-black tracking-tight text-rose-500">{formatCurrency(stats?.overdueAmount || 0)}</p>
+          <p className="text-[10px] text-slate-400 uppercase font-bold">Total Overdue Amount</p>
+        </div>
       </div>
 
       {/* 2. ROLE-BASED WORKSPACES */}

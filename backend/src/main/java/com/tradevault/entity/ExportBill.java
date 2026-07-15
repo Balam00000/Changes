@@ -36,6 +36,9 @@ public class ExportBill {
     @Column(nullable = false, precision = 15, scale = 2)
     private BigDecimal amount;
 
+    @Column(name = "paid_amount", precision = 15, scale = 2)
+    private BigDecimal paidAmount = BigDecimal.ZERO;
+
     @Column(length = 3)
     private String currency = "USD";
 
@@ -73,6 +76,14 @@ public class ExportBill {
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt = LocalDateTime.now();
 
-
+    /**
+     * Computed outstanding balance (amount - paidAmount). Not persisted.
+     */
+    @Transient
+    public BigDecimal getOutstandingAmount() {
+        BigDecimal amt = amount == null ? BigDecimal.ZERO : amount;
+        BigDecimal paid = paidAmount == null ? BigDecimal.ZERO : paidAmount;
+        return amt.subtract(paid);
+    }
 
 }

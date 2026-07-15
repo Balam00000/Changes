@@ -85,6 +85,7 @@ public class LetterOfCreditController {
     }
 
     @PostMapping
+    @PreAuthorize("hasAnyRole('CLIENT','RELATIONSHIP_MANAGER')")
     public ResponseEntity<ApiResponse<LetterOfCredit>> createLC(
             @RequestBody LetterOfCredit lc,
             @RequestParam Long clientId,
@@ -124,6 +125,17 @@ public class LetterOfCreditController {
         LetterOfCredit updated = lcService.updateStatus(id, targetStatus, principal.getName());
         logger.info("LC status updated to '{}': lcNumber='{}'", status, updated.getLcNumber());
         return ResponseEntity.ok(ApiResponse.success("Letter of Credit status updated to: " + status, updated));
+    }
+
+    @PutMapping("/{id}/close")
+    @PreAuthorize("hasAnyRole('OPERATIONS','ADMIN')")
+    public ResponseEntity<ApiResponse<LetterOfCredit>> closeLC(@PathVariable Long id, Principal principal) {
+        logger.info("LC close request: lcId={}, by username='{}'", id, principal.getName());
+        LetterOfCredit lc = lcService.getLCById(id);
+        tradeSecurityService.checkLcAccess(lc, principal);
+        LetterOfCredit closed = lcService.closeLc(id, principal);
+        logger.info("LC closed: lcNumber='{}', by username='{}'", closed.getLcNumber(), principal.getName());
+        return ResponseEntity.ok(ApiResponse.success("Letter of Credit closed successfully", closed));
     }
 
     // Amendments APIs

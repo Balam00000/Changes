@@ -12,11 +12,5 @@ public enum LetterOfCreditStatus {
     CLOSED,
     CANCELLED,
     ISSUED,
-    DRAWN_UPON,
-    Draft,
-    Issued,
-    Amended,
-    DrawnUpon,
-    Expired,
-    Cancelled
+    DRAWN_UPON
 }

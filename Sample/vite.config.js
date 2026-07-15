@@ -6,10 +6,10 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      // All requests starting with /api are forwarded to Spring Boot backend
-      // Spring Boot context-path is /api, so:
-      //   Frontend: GET /api/auth/login
-      //   → Proxy:  GET http://localhost:8300/api/auth/login
+      // All requests starting with /api are forwarded to the Spring Boot backend.
+      // Spring Boot context-path is /api/v1, and the axios baseURL is /api/v1, so:
+      //   Frontend: GET /api/v1/auth/login
+      //   → Proxy:  GET http://localhost:8300/api/v1/auth/login
       '/api': {
         target: 'http://localhost:8300',
         changeOrigin: true,

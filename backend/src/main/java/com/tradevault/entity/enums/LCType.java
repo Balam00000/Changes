@@ -4,9 +4,5 @@ public enum LCType {
     SIGHT,
     USANCE,
     REVOLVING,
-    STANDBY,
-    Sight,
-    Usance,
-    Revolving,
-    Standby
+    STANDBY
 }

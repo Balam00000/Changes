@@ -4,8 +4,5 @@ public enum LCAmendmentStatus {
     PENDING_APPROVAL,
     APPROVED,
     REJECTED,
-    PENDING,
-    Pending,
-    Approved,
-    Rejected
+    PENDING
 }

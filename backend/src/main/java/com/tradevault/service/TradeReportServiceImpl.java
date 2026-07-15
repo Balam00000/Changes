@@ -1,7 +1,9 @@
 package com.tradevault.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tradevault.entity.TradeReport;
 import com.tradevault.entity.enums.ReportScope;
+import com.tradevault.exception.ResourceNotFoundException;
 import com.tradevault.repository.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -11,8 +13,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class TradeReportServiceImpl implements TradeReportService {
@@ -121,5 +126,72 @@ public class TradeReportServiceImpl implements TradeReportService {
 
         logger.info("Trade report successfully generated and saved with ID={}", saved.getId());
         return saved;
+    }
+
+    // ─── Single Report Lookup ─────────────────────────────────────────────────
+
+    public TradeReport getReportById(Long id) {
+        logger.debug("Retrieving trade report by id={}", id);
+        return tradeReportRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Trade report not found with id: " + id));
+    }
+
+    // ─── Report Export (CSV / EXCEL / PDF) ────────────────────────────────────
+
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+
+    /**
+     * Builds a downloadable representation of the report. Because no PDF/Excel library is on
+     * the classpath, all formats are rendered as CSV bytes (Excel opens CSV natively; the PDF
+     * option is a documented CSV fallback). Content-Type/Disposition are chosen by the controller.
+     */
+    public byte[] exportReport(Long id, String format) {
+        TradeReport report = getReportById(id);
+        String fmt = format == null ? "CSV" : format.trim().toUpperCase();
+        logger.info("Exporting trade report id={} as format={}", id, fmt);
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("Report ID,Scope,Generated Date\n");
+        String generated = report.getGeneratedDate() != null
+                ? report.getGeneratedDate().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME) : "";
+        sb.append(csv(String.valueOf(report.getId())))
+                .append(',').append(csv(report.getScope() != null ? report.getScope().name() : ""))
+                .append(',').append(csv(generated)).append('\n');
+        sb.append('\n');
+        sb.append("Metric,Value\n");
+
+        try {
+            Map<String, Object> metrics = OBJECT_MAPPER.readValue(
+                    report.getMetrics() != null ? report.getMetrics() : "{}", Map.class);
+            for (Map.Entry<String, Object> e : metrics.entrySet()) {
+                sb.append(csv(e.getKey())).append(',')
+                        .append(csv(String.valueOf(e.getValue()))).append('\n');
+            }
+        } catch (Exception ex) {
+            logger.warn("Could not parse report metrics JSON for id={}, embedding raw value: {}", id, ex.getMessage());
+            sb.append(csv("raw")).append(',').append(csv(report.getMetrics())).append('\n');
+        }
+
+        if (!"CSV".equals(fmt) && !"EXCEL".equals(fmt) && !"PDF".equals(fmt)) {
+            logger.warn("Unknown export format '{}' requested for report id={}; defaulting to CSV", fmt, id);
+        }
+        return sb.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private String csv(String value) {
+        if (value == null) return "";
+        if (value.contains(",") || value.contains("\"") || value.contains("\n")) {
+            return "\"" + value.replace("\"", "\"\"") + "\"";
+        }
+        return value;
+    }
+
+    // ─── Scheduled Daily Report Generation ────────────────────────────────────
+
+    @Transactional
+    public int generateDailyReports() {
+        logger.info("Generating standard daily trade report (scheduled)");
+        generateReport(ReportScope.PERIOD);
+        return 1;
     }
 }

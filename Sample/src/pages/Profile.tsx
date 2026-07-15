@@ -79,7 +79,7 @@ export default function Profile() {
       setNewPassword('');
       setConfirmPassword('');
     } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to update profile. Please try again.');
+      setErrorMsg(err.response?.data?.message || 'Failed to update profile. Please try again.');
     } finally {
       setLoading(false);
     }

@@ -71,6 +71,7 @@ public class LetterOfCreditServiceTest {
         facility.setClient(client);
         facility.setLimitAmount(new BigDecimal("1000000.00"));
         facility.setUtilizedAmount(new BigDecimal("200000.00"));
+        facility.setStatus(CreditFacilityStatus.ACTIVE);
 
         lc = new LetterOfCredit();
         lc.setId(10L);
@@ -81,6 +82,7 @@ public class LetterOfCreditServiceTest {
         lc.setStatus(LetterOfCreditStatus.DRAFT);
         lc.setApplicantName("Acme Corp");
         lc.setBeneficiaryName("Global Supplier");
+        lc.setExpiryDate(LocalDate.now().plusMonths(6));
     }
 
     @Test
@@ -119,6 +121,7 @@ public class LetterOfCreditServiceTest {
 
     @Test
     void updateStatus_activeSuccess() {
+        lc.setStatus(LetterOfCreditStatus.APPROVED); // APPROVED -> ACTIVE is the valid lifecycle transition
         when(lcRepository.findById(10L)).thenReturn(Optional.of(lc));
         when(sanctionsScreeningRepository.findByTransactionIdAndStatus("LC-12345", SanctionsScreeningStatus.FLAGGED))
                 .thenReturn(Collections.emptyList());
@@ -135,6 +138,7 @@ public class LetterOfCreditServiceTest {
 
     @Test
     void requestAmendment_success() {
+        lc.setStatus(LetterOfCreditStatus.ACTIVE); // amendments require APPROVED or ACTIVE
         when(lcRepository.findById(10L)).thenReturn(Optional.of(lc));
         when(amendmentRepository.findByLcIdOrderByAmendmentNumberDesc(10L)).thenReturn(new ArrayList<>());
         when(amendmentRepository.save(any(LCAmendment.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -170,6 +174,7 @@ public class LetterOfCreditServiceTest {
 
     @Test
     void presentDrawing_discrepant() {
+        lc.setStatus(LetterOfCreditStatus.ACTIVE); // drawings can only be presented against an ACTIVE LC
         when(lcRepository.findById(10L)).thenReturn(Optional.of(lc));
         when(drawingRepository.save(any(LCDrawing.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -182,6 +187,9 @@ public class LetterOfCreditServiceTest {
 
     @Test
     void processDrawing_paidSuccess() {
+        // LC already half-drawn; this 50,000 drawing fully utilizes it (50k + 50k = 100k)
+        lc.setDrawnAmount(new BigDecimal("50000.00"));
+
         LCDrawing drawing = new LCDrawing();
         drawing.setId(40L);
         drawing.setLc(lc);
@@ -193,6 +201,7 @@ public class LetterOfCreditServiceTest {
         LCDrawing processed = lcService.processDrawing(40L, "PAID", null, "testuser");
 
         assertEquals(LCDrawingStatus.PAID, processed.getStatus());
+        // Fully utilized (drawnAmount reaches LC amount) -> LC becomes DRAWN
         assertEquals(LetterOfCreditStatus.DRAWN, lc.getStatus());
         // facility utilized amount should decrease by 50000 -> 150000
         assertEquals(new BigDecimal("150000.00"), facility.getUtilizedAmount());

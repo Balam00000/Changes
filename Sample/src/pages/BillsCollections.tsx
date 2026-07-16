@@ -8,6 +8,7 @@ import {
   Truck, AlertCircle, FileText, ShieldCheck,
   Activity, Clock, PackageCheck, Send, Banknote, Wallet
 } from 'lucide-react';
+import ComplianceHoldPanel from '../components/ComplianceHoldPanel';
 
 export default function BillsCollections() {
   const { user } = useAuth();
@@ -483,12 +484,7 @@ export default function BillsCollections() {
                 </div>
               </div>
 
-              {complianceHoldMsg && (
-                <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/20 text-rose-500 text-xs">
-                  <p className="font-bold">Compliance Hold Triggered</p>
-                  <p className="text-[10px] leading-relaxed mt-0.5">{complianceHoldMsg}</p>
-                </div>
-              )}
+              <ComplianceHoldPanel message={complianceHoldMsg} onDismiss={() => setComplianceHoldMsg(null)} />
 
               {/* Progress Courier Pipeline — Export Bills */}
               {selectedItem.type === 'bill' && (

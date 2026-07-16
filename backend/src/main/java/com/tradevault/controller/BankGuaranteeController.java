@@ -131,8 +131,9 @@ public class BankGuaranteeController {
         return ResponseEntity.ok(ApiResponse.success("BG Claims fetched", claims));
     }
 
+    /** Step 1: the client uploads claim documents. Creates a claim in DOCUMENTS_SUBMITTED state. */
     @PostMapping("/{id}/claims")
-    @PreAuthorize("hasAnyRole('OPERATIONS', 'TREASURY', 'ADMIN')")
+    @PreAuthorize("hasRole('CLIENT')")
     public ResponseEntity<ApiResponse<BGClaim>> fileClaim(
             @PathVariable Long id,
             @RequestBody Map<String, Object> payload,
@@ -141,10 +142,30 @@ public class BankGuaranteeController {
         tradeSecurityService.checkBgAccess(bg, principal);
         BigDecimal amount = new BigDecimal(payload.get("amount").toString());
         String details = payload.get("paymentDetails").toString();
-        logger.info("Filing BG claim: bgId={}, claimAmount={}, by username='{}'", id, amount, principal.getName());
+        logger.info("Submitting BG claim documents: bgId={}, claimAmount={}, by username='{}'", id, amount, principal.getName());
         BGClaim claim = bgService.fileClaim(id, amount, details, principal.getName());
-        logger.info("BG claim filed: claimRef='{}', bgNumber='{}'", claim.getClaimRef(), bg.getBgNumber());
-        return ResponseEntity.ok(ApiResponse.success("Bank Guarantee Claim filed successfully", claim));
+        logger.info("BG claim documents submitted: claimRef='{}', bgNumber='{}'", claim.getClaimRef(), bg.getBgNumber());
+        return ResponseEntity.ok(ApiResponse.success("Claim documents submitted. Awaiting review before you can submit the claim.", claim));
+    }
+
+    /** Step 2: an RM or Admin reviews the documents and enables the client's Claim (submit) action. */
+    @PutMapping("/claims/{claimId}/enable")
+    @PreAuthorize("hasAnyRole('RELATIONSHIP_MANAGER', 'OPERATIONS', 'ADMIN')")
+    public ResponseEntity<ApiResponse<BGClaim>> enableClaim(
+            @PathVariable Long claimId, Principal principal) {
+        logger.info("Enabling BG claim: claimId={}, by username='{}'", claimId, principal.getName());
+        BGClaim claim = bgService.enableClaim(claimId, principal.getName());
+        return ResponseEntity.ok(ApiResponse.success("Claim enabled. The client can now submit it.", claim));
+    }
+
+    /** Step 3: the client submits the enabled claim, moving it into the approval workflow. */
+    @PutMapping("/claims/{claimId}/submit")
+    @PreAuthorize("hasRole('CLIENT')")
+    public ResponseEntity<ApiResponse<BGClaim>> submitClaim(
+            @PathVariable Long claimId, Principal principal) {
+        logger.info("Submitting BG claim: claimId={}, by username='{}'", claimId, principal.getName());
+        BGClaim claim = bgService.submitClaim(claimId, principal.getName());
+        return ResponseEntity.ok(ApiResponse.success("Claim submitted for approval.", claim));
     }
 
     @PutMapping("/claims/{claimId}")

@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   Building2, Plus, RefreshCw, X, ChevronDown, ChevronUp,
   Pencil, Search, AlertTriangle, CreditCard,
-  Globe2, Hash, ShieldCheck, Eye
+  Globe2, Hash, ShieldCheck, Eye, Trash2
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../api/axios';
@@ -131,7 +131,8 @@ export default function CorporateManagement() {
     try {
       const res = await api.get('/users');
       const users = res.data.data || [];
-      setRelationshipManagers(users.filter((u: any) => u.role === 'RELATIONSHIP_MANAGER'));
+      // Only Admin-approved (ACTIVE) Relationship Managers may be assigned. Pending/suspended RMs are excluded.
+      setRelationshipManagers(users.filter((u: any) => u.role === 'RELATIONSHIP_MANAGER' && u.status === 'ACTIVE'));
     } catch (err: any) {
       console.error(err);
     }
@@ -219,6 +220,32 @@ export default function CorporateManagement() {
       toast.error(msg);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDeleteClient = async (c: any) => {
+    if (!window.confirm(`Delete corporate client "${c.companyName}"? This cannot be undone.`)) return;
+    try {
+      await api.delete(`/corporates/${c.id}`);
+      toast.success(`Corporate client "${c.companyName}" deleted.`);
+      if (expandedClient === c.id) setExpandedClient(null);
+      fetchClients();
+    } catch (err: any) {
+      console.error(err);
+      // Backend returns a clear message listing dependencies that block deletion.
+      toast.error(err.response?.data?.message || 'Failed to delete corporate client.');
+    }
+  };
+
+  const handleDeleteFacility = async (clientId: number, f: any) => {
+    if (!window.confirm(`Delete this ${f.facilityType?.replace(/_/g, ' ') || 'credit'} facility? This cannot be undone.`)) return;
+    try {
+      await api.delete(`/corporates/facilities/${f.id}`);
+      toast.success('Credit facility deleted.');
+      fetchFacilitiesForClient(clientId);
+    } catch (err: any) {
+      console.error(err);
+      toast.error(err.response?.data?.message || 'Failed to delete credit facility.');
     }
   };
 
@@ -370,6 +397,15 @@ export default function CorporateManagement() {
                           <Pencil className="h-4 w-4" />
                         </button>
                       )}
+                      {canWrite && (
+                        <button
+                          onClick={() => handleDeleteClient(c)}
+                          className="p-2 rounded-xl border dark:border-slate-800 border-slate-200 hover:bg-rose-500/10 hover:border-rose-500/30 text-slate-400 hover:text-rose-500 transition-colors"
+                          title="Delete Client"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
                       <button
                         onClick={() => handleExpandToggle(c.id)}
                         className="p-2 rounded-xl border dark:border-slate-800 border-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 transition-colors flex items-center gap-1.5 font-semibold text-[11px]"
@@ -433,7 +469,8 @@ export default function CorporateManagement() {
                                       <span className="text-[9px] font-bold text-slate-455 dark:text-slate-400">{utilPct}% Utilized</span>
                                       {canWrite && (
                                         <div className="flex gap-1">
-                                          <button onClick={() => openEditFacility(c, fac)} className="p-1 rounded bg-slate-100 dark:bg-slate-800 text-slate-400 hover:text-slate-700"><Pencil className="h-3.5 w-3.5" /></button>
+                                          <button onClick={() => openEditFacility(c, fac)} title="Edit Facility" className="p-1 rounded bg-slate-100 dark:bg-slate-800 text-slate-400 hover:text-slate-700"><Pencil className="h-3.5 w-3.5" /></button>
+                                          <button onClick={() => handleDeleteFacility(c.id, fac)} title="Delete Facility" className="p-1 rounded bg-slate-100 dark:bg-slate-800 text-slate-400 hover:text-rose-500"><Trash2 className="h-3.5 w-3.5" /></button>
                                         </div>
                                       )}
                                     </div>

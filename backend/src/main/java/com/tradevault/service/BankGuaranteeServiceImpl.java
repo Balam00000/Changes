@@ -180,6 +180,16 @@ public class BankGuaranteeServiceImpl implements BankGuaranteeService {
         BankGuarantee bg = getBGById(id);
         BankGuaranteeStatus oldStatus = bg.getStatus();
 
+        // Activation is restricted to ADMIN / Trade Operations (RM may approve but not activate).
+        if (status == BankGuaranteeStatus.ACTIVE && oldStatus != BankGuaranteeStatus.ACTIVE) {
+            String role = userRepository.findByUsername(username).map(User::getRole).orElse(null);
+            if (!"ADMIN".equals(role) && !"OPERATIONS".equals(role)) {
+                logger.warn("BG activation blocked: user='{}' role='{}' may not activate", username, role);
+                throw new org.springframework.security.access.AccessDeniedException(
+                        "Only Admin or Trade Operations can activate. Relationship Managers can approve but not activate.");
+            }
+        }
+
         // COMPLIANCE HOLD check
         boolean hasComplianceHold = !sanctionsScreeningRepository
                 .findByTransactionIdAndStatus(bg.getBgNumber(), SanctionsScreeningStatus.FLAGGED).isEmpty();
@@ -372,41 +382,124 @@ public class BankGuaranteeServiceImpl implements BankGuaranteeService {
                     "Claim period has elapsed. Claims must be filed on or before " + claimDeadline);
         }
 
+        // Step 1 of the claim workflow: the client uploads supporting documents. The claim is created in
+        // DOCUMENTS_SUBMITTED state with the Claim (submit) action disabled until an RM/Admin reviews and
+        // enables it. The BG stays ACTIVE until the client actually submits the enabled claim.
         BGClaim claim = new BGClaim();
         claim.setBg(bg);
         claim.setClaimRef("CLM-" + bg.getBgNumber() + "-" + System.currentTimeMillis() % 10000);
         claim.setAmount(amount);
         claim.setClaimDate(LocalDate.now());
-        claim.setStatus(BGClaimStatus.PENDING);
+        claim.setStatus(BGClaimStatus.DOCUMENTS_SUBMITTED);
+        claim.setClaimEnabled(false);
         claim.setPaymentDetails(paymentDetails);
 
         BGClaim saved = claimRepository.save(claim);
-        logger.info("BG claim created: claimRef='{}', bgNumber='{}', amount={}", saved.getClaimRef(), bg.getBgNumber(),
-                amount);
+        logger.info("BG claim documents submitted: claimRef='{}', bgNumber='{}', amount={}", saved.getClaimRef(),
+                bg.getBgNumber(), amount);
 
-        // BG-004: Move the guarantee into the CLAIMED state on successful filing
-        bg.setStatus(BankGuaranteeStatus.CLAIMED);
-        bgRepository.save(bg);
-        logger.info("BG '{}' status set to CLAIMED after claim '{}'", bg.getBgNumber(), saved.getClaimRef());
+        auditLogService.log(null, username, "BG_CLAIM_DOCUMENTS_SUBMITTED",
+                "Submitted claim documents: " + saved.getClaimRef() + " of " + amount + " " + bg.getCurrency()
+                        + " against BG " + bg.getBgNumber() + " (awaiting RM/Admin enablement)",
+                null);
 
-        auditLogService.log(null, username, "BG_CLAIM_FILED",
-                "Filed BG Claim: " + saved.getClaimRef() + " of " + amount + " " + bg.getCurrency()
-                        + " against BG " + bg.getBgNumber(),
+        // Notify the RM (if any) and Operations that documents are awaiting review/enablement.
+        try {
+            List<Long> reviewerIds = userRepository.findByRole("OPERATIONS").stream()
+                    .map(User::getId).collect(Collectors.toList());
+            Long rmId = bg.getClient() != null ? bg.getClient().getRelationshipManagerId() : null;
+            if (rmId != null && !reviewerIds.contains(rmId)) {
+                reviewerIds = new java.util.ArrayList<>(reviewerIds);
+                reviewerIds.add(rmId);
+            }
+            notificationService.broadcastNotification(
+                    reviewerIds,
+                    "BG Claim Documents Submitted",
+                    "Claim " + saved.getClaimRef() + " of " + amount + " " + bg.getCurrency()
+                            + " on Bank Guarantee " + bg.getBgNumber()
+                            + " has documents awaiting review. Enable the claim once verified.",
+                    "ALERT");
+        } catch (Exception e) {
+            logger.error("Failed to send BG claim documents notification for bgId={}: {}", bg.getId(), e.getMessage(), e);
+        }
+
+        return saved;
+    }
+
+    @Transactional
+    public BGClaim enableClaim(Long claimId, String username) {
+        logger.info("Enabling BG claim claimId={} by user='{}'", claimId, username);
+        BGClaim claim = claimRepository.findById(claimId)
+                .orElseThrow(() -> new ResourceNotFoundException("BG claim not found"));
+        if (claim.getStatus() != BGClaimStatus.DOCUMENTS_SUBMITTED) {
+            throw new BadRequestException(
+                    "Only a claim with submitted documents can be enabled (current status: " + claim.getStatus() + ").");
+        }
+        claim.setClaimEnabled(true);
+        Long reviewerId = userRepository.findByUsername(username).map(User::getId).orElse(null);
+        claim.setReviewedById(reviewerId);
+        BGClaim saved = claimRepository.save(claim);
+
+        auditLogService.log(null, username, "BG_CLAIM_ENABLED",
+                "Enabled claim " + saved.getClaimRef() + " for submission by the client.", null);
+
+        try {
+            if (claim.getBg().getClient() != null) {
+                notificationService.sendNotification(
+                        claim.getBg().getClient().getId(),
+                        "BG Claim Ready to Submit",
+                        "Your documents for claim " + saved.getClaimRef() + " on Bank Guarantee "
+                                + claim.getBg().getBgNumber() + " have been reviewed. You can now submit the claim.",
+                        "BANK_GUARANTEE");
+            }
+        } catch (Exception e) {
+            logger.error("Failed to send BG claim enabled notification for claimId={}: {}", claimId, e.getMessage(), e);
+        }
+        return saved;
+    }
+
+    @Transactional
+    public BGClaim submitClaim(Long claimId, String username) {
+        logger.info("Submitting BG claim claimId={} by user='{}'", claimId, username);
+        BGClaim claim = claimRepository.findById(claimId)
+                .orElseThrow(() -> new ResourceNotFoundException("BG claim not found"));
+        if (claim.getStatus() != BGClaimStatus.DOCUMENTS_SUBMITTED) {
+            throw new BadRequestException(
+                    "This claim has already been submitted (current status: " + claim.getStatus() + ").");
+        }
+        if (!claim.isClaimEnabled()) {
+            throw new BadRequestException(
+                    "The claim has not yet been enabled. An RM or Admin must review your documents first.");
+        }
+
+        claim.setStatus(BGClaimStatus.PENDING);
+        BGClaim saved = claimRepository.save(claim);
+
+        // Now the guarantee moves into the CLAIMED state and the claim enters the approval workflow.
+        BankGuarantee bg = claim.getBg();
+        if (bg.getStatus() == BankGuaranteeStatus.ACTIVE) {
+            bg.setStatus(BankGuaranteeStatus.CLAIMED);
+            bgRepository.save(bg);
+            logger.info("BG '{}' status set to CLAIMED after claim '{}' submitted", bg.getBgNumber(), saved.getClaimRef());
+        }
+
+        auditLogService.log(null, username, "BG_CLAIM_SUBMITTED",
+                "Client submitted claim " + saved.getClaimRef() + " of " + saved.getAmount() + " " + bg.getCurrency()
+                        + " against BG " + bg.getBgNumber() + " for approval.",
                 null);
 
         try {
-            List<User> opsUsers = userRepository.findByRole("OPERATIONS");
-            List<Long> opsUserIds = opsUsers.stream().map(User::getId).collect(Collectors.toList());
+            List<Long> opsUserIds = userRepository.findByRole("OPERATIONS").stream()
+                    .map(User::getId).collect(Collectors.toList());
             notificationService.broadcastNotification(
                     opsUserIds,
-                    "BG Claim Filed",
-                    "A claim " + saved.getClaimRef() + " of " + amount + " " + bg.getCurrency()
-                            + " has been filed against Bank Guarantee " + bg.getBgNumber() + ".",
+                    "BG Claim Submitted",
+                    "Claim " + saved.getClaimRef() + " on Bank Guarantee " + bg.getBgNumber()
+                            + " has been submitted by the client and awaits approval.",
                     "ALERT");
         } catch (Exception e) {
-            logger.error("Failed to send BG claim filed notification for bgId={}: {}", bg.getId(), e.getMessage(), e);
+            logger.error("Failed to send BG claim submitted notification for claimId={}: {}", claimId, e.getMessage(), e);
         }
-
         return saved;
     }
 
@@ -428,6 +521,13 @@ public class BankGuaranteeServiceImpl implements BankGuaranteeService {
                     requested);
             throw new BadRequestException(
                     "Claim " + claim.getClaimRef() + " is already finalised (" + current + ")");
+        }
+
+        // A claim can only be approved/rejected after the client has submitted it (it must be past the
+        // DOCUMENTS_SUBMITTED stage).
+        if (current == BGClaimStatus.DOCUMENTS_SUBMITTED) {
+            throw new BadRequestException(
+                    "Claim " + claim.getClaimRef() + " has not been submitted yet and cannot be processed.");
         }
 
         switch (requested) {

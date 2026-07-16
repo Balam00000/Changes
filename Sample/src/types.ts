@@ -37,7 +37,7 @@ export interface CorporateClient {
 
 export type CreditFacilityStatus = 'ACTIVE' | 'EXPIRED' | 'SUSPENDED';
 
-export type CreditFacilityType = 'TERM_LOAN' | 'REVOLVING_LINE' | 'LETTER_OF_CREDIT' | 'BANK_GUARANTEE' | 'EXPORT_FINANCING';
+export type CreditFacilityType = 'LETTER_OF_CREDIT_FACILITY' | 'GUARANTEE_FACILITY' | 'EXPORT_FINANCE_FACILITY' | 'REVOLVING_LINE' | 'TERM_LOAN';
 
 export interface CreditFacility {
   id: number;
@@ -161,18 +161,27 @@ export interface BankGuarantee {
   updatedAt: string;
 }
 
-export type BGClaimStatus = 'PENDING_REVIEW' | 'PAID' | 'REJECTED';
+export type BGClaimStatus =
+  | 'DOCUMENTS_SUBMITTED'
+  | 'PENDING'
+  | 'UNDER_REVIEW'
+  | 'RECEIVED'
+  | 'HONOURED'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'DISPUTED';
 
 export interface BGClaim {
   id: number;
   claimRef: string;
-  claimAmount: number;
+  amount: number;
   claimDate: string;
-  claimReason: string;
   status: BGClaimStatus;
-  processedByName: string | null;
+  claimEnabled: boolean;
+  paymentDetails: string | null;
+  paymentReference: string | null;
+  reviewedById: number | null;
   createdAt: string;
-  updatedAt: string;
 }
 
 export type ExportBillStatus = 'INITIATED' | 'DOCUMENTS_PREPARED' | 'DOCUMENTS_SENT' | 'ACCEPTED' | 'PAID' | 'REJECTED' | 'COMPLIANCE_HOLD';

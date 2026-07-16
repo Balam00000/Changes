@@ -165,20 +165,20 @@ public class TradeAnalyticsServiceImpl implements TradeAnalyticsService {
             if (withinRange(billDate(bill), dateFrom, dateTo)) bills.add(bill);
         }
 
-        // Active Exposure
+        // Active Exposure — null-safe so a single row with a null amount cannot NPE and 500 the dashboard.
         BigDecimal lcExposure = lcs.stream()
                 .filter(lc -> lc.getStatus() == LetterOfCreditStatus.ACTIVE || lc.getStatus() == LetterOfCreditStatus.AMENDED)
-                .map(LetterOfCredit::getAmount)
+                .map(lc -> lc.getAmount() != null ? lc.getAmount() : BigDecimal.ZERO)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         BigDecimal bgExposure = bgs.stream()
                 .filter(bg -> bg.getStatus() == BankGuaranteeStatus.ACTIVE)
-                .map(BankGuarantee::getAmount)
+                .map(bg -> bg.getAmount() != null ? bg.getAmount() : BigDecimal.ZERO)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         BigDecimal billExposure = bills.stream()
                 .filter(bill -> bill.getStatus() == ExportBillStatus.DOCUMENTS_SENT || bill.getStatus() == ExportBillStatus.ACCEPTED)
-                .map(ExportBill::getAmount)
+                .map(bill -> bill.getAmount() != null ? bill.getAmount() : BigDecimal.ZERO)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         BigDecimal totalExposure = lcExposure.add(bgExposure).add(billExposure);
@@ -193,12 +193,12 @@ public class TradeAnalyticsServiceImpl implements TradeAnalyticsService {
         // Facility Limits & Utilisation
         BigDecimal totalLimit = facilities.stream()
                 .filter(f -> f.getStatus() == CreditFacilityStatus.ACTIVE)
-                .map(CreditFacility::getLimitAmount)
+                .map(f -> f.getLimitAmount() != null ? f.getLimitAmount() : BigDecimal.ZERO)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         BigDecimal totalUtilized = facilities.stream()
                 .filter(f -> f.getStatus() == CreditFacilityStatus.ACTIVE)
-                .map(CreditFacility::getUtilizedAmount)
+                .map(f -> f.getUtilizedAmount() != null ? f.getUtilizedAmount() : BigDecimal.ZERO)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         BigDecimal utilizationRate = totalLimit.compareTo(BigDecimal.ZERO) > 0

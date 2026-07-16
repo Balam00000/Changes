@@ -183,13 +183,22 @@ export default function Dashboard() {
         setExposureTrend(dynamicTrend);
 
         if (user?.role === 'ADMIN') {
-          const auditRes = await api.get('/audit-logs');
-          setAuditLogs((auditRes.data.data || []).slice(0, 5));
+          // Isolated so a failure here does not blank the whole dashboard.
+          try {
+            const auditRes = await api.get('/audit-logs');
+            setAuditLogs((auditRes.data.data || []).slice(0, 5));
+          } catch (auditErr) {
+            console.error('Failed to load audit logs for dashboard', auditErr);
+          }
         }
 
         if (user?.role === 'COMPLIANCE' || user?.role === 'ADMIN') {
-          const casesRes = await api.get('/compliance/cases');
-          setCases((casesRes.data.data || []).slice(0, 5));
+          try {
+            const casesRes = await api.get('/compliance/cases');
+            setCases((casesRes.data.data || []).slice(0, 5));
+          } catch (casesErr) {
+            console.error('Failed to load compliance cases for dashboard', casesErr);
+          }
         }
       } catch (e: any) {
         console.error('Error fetching dashboard summaries', e);
@@ -239,7 +248,7 @@ export default function Dashboard() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-extrabold tracking-tight dark:text-white">
-            Welcome back, <span className="bg-gradient-to-r from-brand-500 to-brand-300 bg-clip-text text-transparent">{user?.fullName.split(' ')[0]}</span>
+            Welcome back, <span className="bg-gradient-to-r from-brand-500 to-brand-300 bg-clip-text text-transparent">{(user?.fullName || user?.username || '').split(' ')[0]}</span>
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
             System Status: Secured. Node Session verified. Role: <span className="font-semibold">{user?.role}</span>
@@ -296,7 +305,7 @@ export default function Dashboard() {
           <div className="flex justify-between items-start">
             <div>
               <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Facility Limits Utilization</p>
-              <h3 className="text-2xl font-black mt-2 tracking-tight">{stats?.utilizationRate.toFixed(2)}%</h3>
+              <h3 className="text-2xl font-black mt-2 tracking-tight">{Number(stats?.utilizationRate ?? 0).toFixed(2)}%</h3>
             </div>
             <div className="h-10 w-10 rounded-2xl bg-indigo-500/10 flex items-center justify-center text-indigo-500">
               <Landmark className="h-5 w-5" />
@@ -304,7 +313,7 @@ export default function Dashboard() {
           </div>
           <div className="mt-4">
             <div className="w-full bg-slate-200 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
-              <div className="bg-indigo-500 h-full" style={{ width: `${stats?.utilizationRate}%` }}></div>
+              <div className="bg-indigo-500 h-full" style={{ width: `${Number(stats?.utilizationRate ?? 0)}%` }}></div>
             </div>
             <div className="flex justify-between text-[10px] text-slate-400 mt-1">
               <span>{formatCurrency(stats?.totalUtilized)} Utilized</span>

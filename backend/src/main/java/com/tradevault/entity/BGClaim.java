@@ -37,7 +37,16 @@ public class BGClaim {
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(length = 30)
-    private BGClaimStatus status = BGClaimStatus.PENDING; // PENDING, APPROVED, REJECTED
+    private BGClaimStatus status = BGClaimStatus.DOCUMENTS_SUBMITTED;
+    // Lifecycle: DOCUMENTS_SUBMITTED (client uploaded docs) -> [enabled by RM/Admin] -> PENDING (client submitted)
+    //            -> HONOURED (approved) | REJECTED
+
+    /**
+     * Whether an RM/Admin has reviewed the submitted documents and enabled the client's Claim button.
+     * The client can only submit the claim (move it to PENDING) once this is true.
+     */
+    @Column(name = "claim_enabled", nullable = false, columnDefinition = "TINYINT(1) NOT NULL DEFAULT 0")
+    private boolean claimEnabled = false;
 
     @Column(name = "claimant_details", length = 150)
     private String claimantDetails;

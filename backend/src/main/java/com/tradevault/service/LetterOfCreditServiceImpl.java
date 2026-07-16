@@ -34,6 +34,7 @@ public class LetterOfCreditServiceImpl implements LetterOfCreditService {
     private final SanctionsScreeningService sanctionsScreeningService;
     private final SanctionsScreeningRepository sanctionsScreeningRepository;
     private final NotificationRepository notificationRepository;
+    private final UserRepository userRepository;
 
     public LetterOfCreditServiceImpl(
             LetterOfCreditRepository lcRepository,
@@ -44,7 +45,8 @@ public class LetterOfCreditServiceImpl implements LetterOfCreditService {
             AuditLogService auditLogService,
             SanctionsScreeningService sanctionsScreeningService,
             SanctionsScreeningRepository sanctionsScreeningRepository,
-            NotificationRepository notificationRepository) {
+            NotificationRepository notificationRepository,
+            UserRepository userRepository) {
         this.lcRepository = lcRepository;
         this.facilityRepository = facilityRepository;
         this.clientRepository = clientRepository;
@@ -54,6 +56,20 @@ public class LetterOfCreditServiceImpl implements LetterOfCreditService {
         this.sanctionsScreeningService = sanctionsScreeningService;
         this.sanctionsScreeningRepository = sanctionsScreeningRepository;
         this.notificationRepository = notificationRepository;
+        this.userRepository = userRepository;
+    }
+
+    /**
+     * Activation (transition to ACTIVE) of a trade instrument is restricted to ADMIN and Trade
+     * Operations (OPERATIONS). Relationship Managers may approve but must not activate.
+     */
+    private void requireActivationRole(String username) {
+        String role = userRepository.findByUsername(username).map(User::getRole).orElse(null);
+        if (!"ADMIN".equals(role) && !"OPERATIONS".equals(role)) {
+            logger.warn("Activation blocked: user='{}' with role='{}' may not activate this instrument", username, role);
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Only Admin or Trade Operations can activate. Relationship Managers can approve but not activate.");
+        }
     }
 
     // ─── Read Operations ─────────────────────────────────────────────────────
@@ -185,6 +201,11 @@ public class LetterOfCreditServiceImpl implements LetterOfCreditService {
         LetterOfCredit lc = getLCById(id);
         LetterOfCreditStatus oldStatus = lc.getStatus();
 
+        // Activation is restricted to ADMIN / Trade Operations (RM may approve but not activate).
+        if (status == LetterOfCreditStatus.ACTIVE && oldStatus != LetterOfCreditStatus.ACTIVE) {
+            requireActivationRole(username);
+        }
+
         // COMPLIANCE HOLD check
         boolean hasComplianceHold = !sanctionsScreeningRepository
                 .findByTransactionIdAndStatus(lc.getLcNumber(), SanctionsScreeningStatus.FLAGGED).isEmpty();
@@ -230,6 +251,17 @@ public class LetterOfCreditServiceImpl implements LetterOfCreditService {
                     "Your Letter of Credit " + lc.getLcNumber() + " is now ACTIVE.",
                     "INFO"));
             logger.debug("Activation notification sent to clientId={} for LC='{}'", lc.getClient().getId(),
+                    lc.getLcNumber());
+        }
+
+        // Notify the client when the LC is APPROVED (previously only ACTIVE triggered a notification).
+        if (status == LetterOfCreditStatus.APPROVED && oldStatus != LetterOfCreditStatus.APPROVED) {
+            notificationRepository.save(new Notification(
+                    lc.getClient().getId(),
+                    "Letter of Credit Approved",
+                    "Your Letter of Credit " + lc.getLcNumber() + " has been APPROVED and is awaiting activation.",
+                    "INFO"));
+            logger.debug("Approval notification sent to clientId={} for LC='{}'", lc.getClient().getId(),
                     lc.getLcNumber());
         }
 
@@ -396,11 +428,13 @@ public class LetterOfCreditServiceImpl implements LetterOfCreditService {
         logger.info("LC drawing presentation initiated by user='{}': lcId={}, amount={}", username, lcId, amount);
         LetterOfCredit lc = getLCById(lcId);
 
-        // LC-004 drawing preconditions
-        if (lc.getStatus() != LetterOfCreditStatus.ACTIVE) {
-            logger.warn("Drawing rejected: LC='{}' is in status '{}' (must be ACTIVE)", lc.getLcNumber(),
+        // LC-004 drawing preconditions: drawings may be presented against an ACTIVE or AMENDED LC.
+        // An amendment (e.g. amount/expiry change) leaves the LC operationally live, so drawings must
+        // still be permitted once its status becomes AMENDED.
+        if (lc.getStatus() != LetterOfCreditStatus.ACTIVE && lc.getStatus() != LetterOfCreditStatus.AMENDED) {
+            logger.warn("Drawing rejected: LC='{}' is in status '{}' (must be ACTIVE or AMENDED)", lc.getLcNumber(),
                     lc.getStatus());
-            throw new BadRequestException("Drawings can only be presented against an ACTIVE Letter of Credit");
+            throw new BadRequestException("Drawings can only be presented against an ACTIVE or AMENDED Letter of Credit");
         }
         if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
             logger.warn("Drawing rejected: invalid amount={} for LC='{}'", amount, lc.getLcNumber());

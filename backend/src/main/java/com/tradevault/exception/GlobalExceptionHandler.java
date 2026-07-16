@@ -3,6 +3,7 @@ package com.tradevault.exception;
 import com.tradevault.dto.ApiResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
@@ -72,6 +73,28 @@ public class GlobalExceptionHandler {
         return ResponseEntity
                 .status(HttpStatus.BAD_REQUEST)
                 .body(new ApiResponse<>(false, "Validation failed", errors));
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ApiResponse<Void>> handleDataIntegrityViolation(DataIntegrityViolationException ex) {
+        // Keep the full technical cause (SQL, constraint name, stack) in the backend logs for debugging...
+        logger.error("Data integrity violation while persisting entity: ", ex);
+
+        // ...but never leak raw SQL / constraint names to the client. Show a friendly, actionable message.
+        String rootMessage = ex.getMostSpecificCause() != null
+                ? ex.getMostSpecificCause().getMessage()
+                : ex.getMessage();
+        String friendly;
+        if (rootMessage != null && rootMessage.toLowerCase().contains("foreign key")) {
+            friendly = "This record is linked to other records and cannot be saved or removed until those links are resolved.";
+        } else if (rootMessage != null && rootMessage.toLowerCase().contains("duplicate")) {
+            friendly = "A record with these details already exists.";
+        } else {
+            friendly = "The information provided could not be saved because it failed a data validation rule. Please review the values and try again.";
+        }
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body(ApiResponse.error(friendly));
     }
 
     @ExceptionHandler(Exception.class)

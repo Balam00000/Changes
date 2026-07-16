@@ -17,4 +17,6 @@ public interface BankGuaranteeRepository extends JpaRepository<BankGuarantee, Lo
     List<BankGuarantee> findAllByOrderByCreatedAtDesc();
     List<BankGuarantee> findByStatusAndExpiryDateBefore(BankGuaranteeStatus status, LocalDate date);
     List<BankGuarantee> findByClientRelationshipManagerId(Long relationshipManagerId);
+    long countByClientId(Long clientId);
+    long countByCreditFacilityId(Long creditFacilityId);
 }

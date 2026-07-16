@@ -3,11 +3,12 @@ import { useAuth } from '../context/AuthContext';
 import api from '../api/axios';
 import toast from 'react-hot-toast';
 import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  Award, Plus, Search, RefreshCw, X, CheckCircle, 
-  AlertTriangle, Calendar, FileText, ArrowRight, ShieldCheck, 
-  Eye, AlertCircle
+import {
+  Award, Plus, Search, RefreshCw, X, CheckCircle,
+  AlertTriangle, Calendar, FileText, ArrowRight, ShieldCheck,
+  Eye, AlertCircle, Send, Unlock, Clock
 } from 'lucide-react';
+import ComplianceHoldPanel from '../components/ComplianceHoldPanel';
 
 export default function BGManagement() {
   const { user } = useAuth();
@@ -17,10 +18,13 @@ export default function BGManagement() {
   const isTreasury = user?.role === 'TREASURY';
   const isAdmin  = user?.role === 'ADMIN';
   const corporateClientId = user?.corporateClient?.id ?? null;
-  // Matches @PreAuthorize on PUT /bgs/{id}/status (OPERATIONS, RELATIONSHIP_MANAGER, TREASURY, ADMIN)
+  // BG status update: activation (-> ACTIVE) is Admin/Ops only; RM may approve but not activate (enforced server-side too).
   const canUpdateStatus = isOps || isRM || isTreasury || isAdmin;
-  // Matches @PreAuthorize on POST /bgs/{id}/claims and PUT /bgs/claims/{claimId} (OPERATIONS, TREASURY, ADMIN)
-  const canManageClaims = isOps || isTreasury || isAdmin;
+  const canActivate = isOps || isAdmin;
+  // Claim workflow: only the CLIENT files/submits; RM or Admin (or Ops) enable; Ops/Treasury/Admin approve or reject.
+  const canFileClaim   = isClient;
+  const canEnableClaim = isRM || isOps || isAdmin;
+  const canProcessClaim = isOps || isTreasury || isAdmin;
   
   // Data State
   const [bgs, setBgs] = useState<any[]>([]);
@@ -185,7 +189,8 @@ export default function BGManagement() {
     }
   };
 
-  // POST /bgs/{id}/claims  body { amount, paymentDetails }  (OPERATIONS/TREASURY/ADMIN; BG must be ACTIVE)
+  // Step 1 — CLIENT uploads claim documents. POST /bgs/{id}/claims body { amount, paymentDetails }.
+  // Creates a claim in DOCUMENTS_SUBMITTED state; the Claim (submit) action stays disabled until enabled.
   const handleClaimSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!selectedBg) return;
@@ -194,26 +199,78 @@ export default function BGManagement() {
         amount: parseFloat(claim.amount),
         paymentDetails: claim.paymentDetails
       });
-      toast.success(`Breach claim ${res.data.data?.claimRef || ''} filed successfully.`);
+      toast.success(`Claim documents ${res.data.data?.claimRef || ''} submitted. Awaiting RM/Admin review.`);
       setShowClaimModal(false);
       setClaim({ claimRef: '', amount: '', paymentDetails: '' });
       fetchBgs();
     } catch (e: any) {
       console.error(e);
-      toast.error(e.response?.data?.message || 'Error presenting breach claim');
+      toast.error(e.response?.data?.message || 'Error submitting claim documents');
     }
   };
 
-  // PUT /bgs/claims/{claimId}  body { status }  (APPROVED -> claim HONOURED + BG DISCHARGED; REJECTED)
+  // Step 2 — RM/Admin enables the client's Claim button. PUT /bgs/claims/{id}/enable
+  const handleEnableClaim = async (claimId: number) => {
+    try {
+      await api.put(`/bgs/claims/${claimId}/enable`, {});
+      toast.success('Claim enabled. The client can now submit it.');
+      fetchBgs();
+    } catch (e: any) {
+      console.error(e);
+      toast.error(e.response?.data?.message || 'Failed to enable claim');
+    }
+  };
+
+  // Step 3 — CLIENT submits the enabled claim into the approval workflow. PUT /bgs/claims/{id}/submit
+  const handleSubmitClaim = async (claimId: number) => {
+    try {
+      await api.put(`/bgs/claims/${claimId}/submit`, {});
+      toast.success('Claim submitted for approval.');
+      fetchBgs();
+    } catch (e: any) {
+      console.error(e);
+      toast.error(e.response?.data?.message || 'Failed to submit claim');
+    }
+  };
+
+  // Step 4 — Ops/Treasury/Admin approve or reject. PUT /bgs/claims/{id} body { status }.
   const handleProcessClaim = async (claimId: number, status: string) => {
     try {
       await api.put(`/bgs/claims/${claimId}`, { status });
-      toast.success(`Claim ${status === 'APPROVED' ? 'honoured' : status.toLowerCase()}.`);
+      toast.success(status === 'APPROVED' ? 'Claim honoured.' : 'Claim rejected.');
       fetchBgs();
     } catch (e: any) {
       console.error(e);
       toast.error(e.response?.data?.message || 'Failed to process claim');
     }
+  };
+
+  // Human-friendly claim status label — REJECTED must read "Claim Rejected", etc.
+  const claimStatusLabel = (status: string) => {
+    const map: Record<string, string> = {
+      DOCUMENTS_SUBMITTED: 'Documents Submitted',
+      PENDING: 'Pending Approval',
+      UNDER_REVIEW: 'Under Review',
+      HONOURED: 'Claim Honoured',
+      APPROVED: 'Claim Approved',
+      REJECTED: 'Claim Rejected',
+      DISPUTED: 'Disputed',
+      RECEIVED: 'Received',
+    };
+    return map[status] || status;
+  };
+
+  const claimStatusBadge = (status: string) => {
+    const map: Record<string, string> = {
+      DOCUMENTS_SUBMITTED: 'bg-blue-500/10 text-blue-500 border border-blue-500/20',
+      PENDING: 'bg-amber-500/10 text-amber-500 border border-amber-500/20',
+      UNDER_REVIEW: 'bg-amber-500/10 text-amber-500 border border-amber-500/20',
+      HONOURED: 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20',
+      APPROVED: 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20',
+      REJECTED: 'bg-rose-500/10 text-rose-500 border border-rose-500/20',
+      DISPUTED: 'bg-purple-500/10 text-purple-500 border border-purple-500/20',
+    };
+    return map[status] || 'bg-slate-500/10 text-slate-500 border border-slate-500/20';
   };
 
   const resetCreateForm = () => {
@@ -414,15 +471,7 @@ export default function BGManagement() {
                 </div>
               </div>
 
-              {complianceHoldMsg && (
-                <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/20 text-rose-500 text-xs flex gap-2">
-                  <AlertCircle className="h-4.5 w-4.5 flex-shrink-0 mt-0.5" />
-                  <div>
-                    <p className="font-bold">Compliance Hold Triggered</p>
-                    <p className="text-[10px] leading-relaxed mt-0.5">{complianceHoldMsg}</p>
-                  </div>
-                </div>
-              )}
+              <ComplianceHoldPanel message={complianceHoldMsg} onDismiss={() => setComplianceHoldMsg(null)} />
 
               {/* Financial Metrics */}
               <div className="grid grid-cols-2 gap-4 text-xs">
@@ -452,21 +501,22 @@ export default function BGManagement() {
               <div className="border-t dark:border-slate-800 pt-4 space-y-3">
                 <div className="flex justify-between items-center">
                   <h5 className="font-bold text-xs uppercase tracking-wider text-slate-400">Claims Log</h5>
-                  {canManageClaims && selectedBg.status === 'ACTIVE' && (
+                  {/* Step 1: only the CLIENT applies for a claim by uploading documents (BG must be ACTIVE). */}
+                  {canFileClaim && selectedBg.status === 'ACTIVE' && (
                     <button
                       onClick={() => {
                         setClaim({ claimRef: '', amount: '', paymentDetails: '' });
                         setShowClaimModal(true);
                       }}
-                      className="px-2.5 py-1 rounded-lg bg-rose-500 hover:bg-rose-600 text-white font-bold text-[10px] transition-colors"
+                      className="px-2.5 py-1 rounded-lg bg-rose-500 hover:bg-rose-600 text-white font-bold text-[10px] transition-colors flex items-center gap-1"
                     >
-                      File Claim
+                      <FileText className="h-3 w-3" /> Submit Claim Documents
                     </button>
                   )}
                 </div>
 
                 {(!bgClaims[selectedBg.id] || bgClaims[selectedBg.id].length === 0) ? (
-                  <p className="text-xs text-slate-400 italic">No breach claims submitted under this guarantee.</p>
+                  <p className="text-xs text-slate-400 italic">No claims submitted under this guarantee.</p>
                 ) : (
                   <div className="space-y-2">
                     {bgClaims[selectedBg.id].map((cl: any) => (
@@ -475,16 +525,55 @@ export default function BGManagement() {
                           <span className="font-mono text-rose-500">{cl.claimRef}</span>
                           <span className="text-slate-400">USD {cl.amount.toLocaleString()}</span>
                         </div>
-                        <div className="flex items-center gap-2 mt-1">
-                          <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-slate-500/10 text-slate-500 border border-slate-500/20">
-                            {cl.status}
+                        <div className="flex items-center gap-2 mt-1 flex-wrap">
+                          <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold ${claimStatusBadge(cl.status)}`}>
+                            {claimStatusLabel(cl.status)}
                           </span>
+                          {cl.status === 'DOCUMENTS_SUBMITTED' && (
+                            <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold ${cl.claimEnabled ? 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20' : 'bg-slate-500/10 text-slate-500 border border-slate-500/20'}`}>
+                              {cl.claimEnabled ? 'Claim Enabled' : 'Claim Disabled'}
+                            </span>
+                          )}
                           {cl.paymentReference && (
                             <span className="text-[9px] font-mono text-emerald-500">Pay ref: {cl.paymentReference}</span>
                           )}
                         </div>
-                        <p className="text-[10px] text-slate-500 mt-1">Payment Instructions: {cl.paymentDetails}</p>
-                        {canManageClaims && (cl.status === 'PENDING' || cl.status === 'UNDER_REVIEW' || cl.status === 'RECEIVED') && (
+                        <p className="text-[10px] text-slate-500 mt-1">Documents / Payment Instructions: {cl.paymentDetails}</p>
+
+                        {/* Step 2: RM/Admin/Ops enable a submitted-but-not-yet-enabled claim */}
+                        {cl.status === 'DOCUMENTS_SUBMITTED' && !cl.claimEnabled && canEnableClaim && (
+                          <button
+                            onClick={() => handleEnableClaim(cl.id)}
+                            className="mt-2 w-full px-2 py-1.5 rounded-lg bg-brand-500 hover:bg-brand-600 text-white font-bold text-[10px] transition-colors flex items-center justify-center gap-1"
+                          >
+                            <Unlock className="h-3 w-3" /> Review &amp; Enable Claim
+                          </button>
+                        )}
+
+                        {/* Client waiting for enablement */}
+                        {cl.status === 'DOCUMENTS_SUBMITTED' && !cl.claimEnabled && isClient && (
+                          <p className="mt-2 flex items-center gap-1 text-[10px] font-semibold text-amber-500">
+                            <Clock className="h-3 w-3" /> Awaiting RM/Admin review before you can submit the claim.
+                          </p>
+                        )}
+
+                        {/* Step 3: client submits the enabled claim */}
+                        {cl.status === 'DOCUMENTS_SUBMITTED' && cl.claimEnabled && isClient && (
+                          <button
+                            onClick={() => handleSubmitClaim(cl.id)}
+                            className="mt-2 w-full px-2 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-[10px] transition-colors flex items-center justify-center gap-1"
+                          >
+                            <Send className="h-3 w-3" /> Submit Claim
+                          </button>
+                        )}
+                        {cl.status === 'DOCUMENTS_SUBMITTED' && cl.claimEnabled && !isClient && (
+                          <p className="mt-2 flex items-center gap-1 text-[10px] font-semibold text-slate-400">
+                            <Clock className="h-3 w-3" /> Enabled — awaiting client submission.
+                          </p>
+                        )}
+
+                        {/* Step 4: Ops/Treasury/Admin approve or reject a submitted claim */}
+                        {canProcessClaim && (cl.status === 'PENDING' || cl.status === 'UNDER_REVIEW' || cl.status === 'RECEIVED') && (
                           <div className="flex gap-2 mt-2">
                             <button
                               onClick={() => handleProcessClaim(cl.id, 'APPROVED')}
@@ -534,13 +623,18 @@ export default function BGManagement() {
                   </div>
                 )}
 
-                {canUpdateStatus && selectedBg.status === 'APPROVED' && (
-                  <button 
+                {canActivate && selectedBg.status === 'APPROVED' && (
+                  <button
                     onClick={() => handleStatusUpdate(selectedBg.id, 'ACTIVE')}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-white font-bold text-xs transition-colors"
                   >
                     Activate Guarantee &amp; Check Limits
                   </button>
+                )}
+                {isRM && selectedBg.status === 'APPROVED' && (
+                  <p className="text-[10px] text-slate-400 font-semibold text-center">
+                    Activation is performed by Admin or Trade Operations.
+                  </p>
                 )}
 
                 {canUpdateStatus && selectedBg.status === 'ACTIVE' && (
@@ -708,10 +802,15 @@ export default function BGManagement() {
               className="w-full max-w-md rounded-3xl border dark:border-slate-800 border-slate-200 dark:bg-slate-900 bg-white shadow-2xl relative z-10 p-6 space-y-4"
             >
               <div className="flex justify-between items-center border-b dark:border-slate-800 pb-3">
-                <h4 className="font-extrabold text-sm text-rose-500">Present Guarantee Breach Claim</h4>
+                <h4 className="font-extrabold text-sm text-rose-500">Submit Guarantee Claim Documents</h4>
                 <button onClick={() => setShowClaimModal(false)} className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800">
                   <X className="h-4.5 w-4.5" />
                 </button>
+              </div>
+
+              <div className="flex items-start gap-2 p-3 rounded-xl bg-blue-500/10 border border-blue-500/20 text-[11px] text-blue-600 dark:text-blue-400">
+                <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5" />
+                <span>Your documents will be reviewed by an RM or Admin. Once they enable the claim, you can submit it for approval.</span>
               </div>
 
               <form onSubmit={handleClaimSubmit} className="space-y-4 text-xs">
@@ -738,10 +837,10 @@ export default function BGManagement() {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="font-bold text-slate-400">Payment Account / Wire Details</label>
+                  <label className="font-bold text-slate-400">Supporting Documents / Payment Details</label>
                   <textarea
                     rows={3}
-                    placeholder="Specify target bank account details for settlement..."
+                    placeholder="Describe the supporting claim documents and target settlement account details..."
                     value={claim.paymentDetails}
                     onChange={(e) => setClaim((prev: any) => ({ ...prev, paymentDetails: e.target.value }))}
                     className="w-full px-4 py-2.5 rounded-xl border dark:border-slate-800 border-slate-200 dark:bg-slate-950 bg-white text-xs focus:outline-none"
@@ -750,7 +849,7 @@ export default function BGManagement() {
                 </div>
 
                 <button type="submit" className="w-full py-3 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-bold transition-all">
-                  Submit Official Breach Claim
+                  Submit Claim Documents
                 </button>
               </form>
             </motion.div>

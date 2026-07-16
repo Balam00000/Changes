@@ -4,12 +4,18 @@ import com.tradevault.dto.ApiResponse;
 import com.tradevault.entity.CorporateClient;
 import com.tradevault.entity.CreditFacility;
 import com.tradevault.entity.User;
+import com.tradevault.entity.enums.UserStatus;
+import com.tradevault.exception.BadRequestException;
+import com.tradevault.exception.ResourceNotFoundException;
+import com.tradevault.repository.BankGuaranteeRepository;
+import com.tradevault.repository.CollectionInstructionRepository;
 import com.tradevault.repository.CorporateClientRepository;
 import com.tradevault.repository.CreditFacilityRepository;
+import com.tradevault.repository.ExportBillRepository;
+import com.tradevault.repository.LetterOfCreditRepository;
 import com.tradevault.repository.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.*;
@@ -17,6 +23,7 @@ import com.tradevault.security.TradeSecurityService;
 
 import java.security.Principal;
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -30,16 +37,28 @@ public class CorporateController {
     private final CorporateClientRepository clientRepository;
     private final CreditFacilityRepository facilityRepository;
     private final UserRepository userRepository;
+    private final LetterOfCreditRepository lcRepository;
+    private final BankGuaranteeRepository bgRepository;
+    private final ExportBillRepository exportBillRepository;
+    private final CollectionInstructionRepository collectionInstructionRepository;
     private final TradeSecurityService tradeSecurityService;
 
     public CorporateController(
             CorporateClientRepository clientRepository,
             CreditFacilityRepository facilityRepository,
             UserRepository userRepository,
+            LetterOfCreditRepository lcRepository,
+            BankGuaranteeRepository bgRepository,
+            ExportBillRepository exportBillRepository,
+            CollectionInstructionRepository collectionInstructionRepository,
             TradeSecurityService tradeSecurityService) {
         this.clientRepository = clientRepository;
         this.facilityRepository = facilityRepository;
         this.userRepository = userRepository;
+        this.lcRepository = lcRepository;
+        this.bgRepository = bgRepository;
+        this.exportBillRepository = exportBillRepository;
+        this.collectionInstructionRepository = collectionInstructionRepository;
         this.tradeSecurityService = tradeSecurityService;
     }
 
@@ -55,6 +74,27 @@ public class CorporateController {
             logger.warn("Unauthorized admin action attempted by username='{}', role='{}'", u.getUsername(), u.getRole());
             throw new AccessDeniedException(
                     "Only administrators can perform this action");
+        }
+    }
+
+    /**
+     * Validates a proposed relationship-manager assignment: the id must reference an existing user
+     * whose role is RELATIONSHIP_MANAGER and whose account has been approved by an admin (status ACTIVE).
+     * Pending/suspended/inactive RMs, or users of any other role, are rejected.
+     */
+    private void validateRelationshipManager(Long rmId) {
+        if (rmId == null) {
+            return; // no assignment / explicit unassign handled by caller
+        }
+        User rm = userRepository.findById(rmId).orElseThrow(() ->
+                new BadRequestException("Selected relationship manager does not exist."));
+        if (!"RELATIONSHIP_MANAGER".equals(rm.getRole())) {
+            throw new BadRequestException("Selected user is not a Relationship Manager.");
+        }
+        if (rm.getStatus() != UserStatus.ACTIVE) {
+            throw new BadRequestException(
+                    "Relationship Manager '" + rm.getUsername() + "' has not been approved by an administrator "
+                            + "(current status: " + rm.getStatus() + ") and cannot be assigned.");
         }
     }
 
@@ -104,6 +144,7 @@ public class CorporateController {
     public ResponseEntity<ApiResponse<CorporateClient>> createClient(
             @RequestBody CorporateClient client, Principal principal) {
         requireAdmin(principal);
+        validateRelationshipManager(client.getRelationshipManagerId());
         logger.info("Creating corporate client: companyName='{}', by admin='{}'", client.getCompanyName(), principal.getName());
         CorporateClient saved = clientRepository.save(client);
         logger.info("Corporate client created successfully: clientId={}, companyName='{}'", saved.getId(), saved.getCompanyName());
@@ -123,7 +164,8 @@ public class CorporateController {
             @PathVariable Long id, @RequestBody CorporateClient patch, Principal principal) {
         requireAdmin(principal);
         logger.info("Updating corporate client id={} by admin='{}'", id, principal.getName());
-        CorporateClient existing = clientRepository.findById(id).orElseThrow();
+        CorporateClient existing = clientRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Corporate client not found: " + id));
         if (patch.getCompanyName() != null) existing.setCompanyName(patch.getCompanyName());
         if (patch.getCountry() != null) existing.setCountry(patch.getCountry());
         if (patch.getTaxId() != null) existing.setTaxId(patch.getTaxId());
@@ -135,10 +177,50 @@ public class CorporateController {
             logger.info("Corporate client status change: clientId={}, from='{}' to='{}'", id, existing.getStatus(), patch.getStatus());
             existing.setStatus(patch.getStatus());
         }
-        existing.setRelationshipManagerId(patch.getRelationshipManagerId());
+        // Only touch the RM assignment when the caller actually supplies one, and validate it first.
+        // (Previously this was set unconditionally, silently wiping the RM on any partial update.)
+        if (patch.getRelationshipManagerId() != null) {
+            validateRelationshipManager(patch.getRelationshipManagerId());
+            existing.setRelationshipManagerId(patch.getRelationshipManagerId());
+        }
         CorporateClient updated = clientRepository.save(existing);
         logger.info("Corporate client updated: clientId={}, company='{}'", id, updated.getCompanyName());
         return ResponseEntity.ok(ApiResponse.success("Corporate client updated", updated));
+    }
+
+    /** DELETE /corporates/{id} — delete a corporate client (ADMIN only), blocked if dependencies exist */
+    @DeleteMapping("/{id}")
+    public ResponseEntity<ApiResponse<Void>> deleteClient(@PathVariable Long id, Principal principal) {
+        requireAdmin(principal);
+        CorporateClient existing = clientRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Corporate client not found: " + id));
+
+        // Guard against orphaning child records: report exactly what blocks the deletion.
+        List<String> blockers = new ArrayList<>();
+        long facilities = facilityRepository.countByClientId(id);
+        long lcs = lcRepository.countByClientId(id);
+        long bgs = bgRepository.countByClientId(id);
+        long bills = exportBillRepository.countByClientId(id);
+        long collections = collectionInstructionRepository.countByClientId(id);
+        long linkedUsers = userRepository.countByCorporateClientId(id);
+        if (facilities > 0) blockers.add(facilities + " credit facilit" + (facilities == 1 ? "y" : "ies"));
+        if (lcs > 0) blockers.add(lcs + " letter(s) of credit");
+        if (bgs > 0) blockers.add(bgs + " bank guarantee(s)");
+        if (bills > 0) blockers.add(bills + " export bill(s)");
+        if (collections > 0) blockers.add(collections + " collection instruction(s)");
+        if (linkedUsers > 0) blockers.add(linkedUsers + " linked user account(s)");
+
+        if (!blockers.isEmpty()) {
+            String msg = "Cannot delete corporate client '" + existing.getCompanyName() + "': it still has "
+                    + String.join(", ", blockers) + ". Remove or reassign these first.";
+            logger.warn("Blocked corporate client deletion: clientId={}, blockers={}", id, blockers);
+            throw new BadRequestException(msg);
+        }
+
+        clientRepository.delete(existing);
+        logger.info("Corporate client deleted: clientId={}, company='{}', by admin='{}'", id,
+                existing.getCompanyName(), principal.getName());
+        return ResponseEntity.ok(ApiResponse.success("Corporate client deleted", null));
     }
 
     // ─── Credit Facility CRUD ─────────────────────────────────────────────────
@@ -192,7 +274,8 @@ public class CorporateController {
         requireAdmin(principal);
         logger.info("Creating credit facility for clientId={}, type='{}', limit={}, by admin='{}'",
                 clientId, facility.getFacilityType(), facility.getLimitAmount(), principal.getName());
-        CorporateClient client = clientRepository.findById(clientId).orElseThrow();
+        CorporateClient client = clientRepository.findById(clientId)
+                .orElseThrow(() -> new ResourceNotFoundException("Corporate client not found: " + clientId));
         facility.setClient(client);
         if (facility.getUtilizedAmount() == null) facility.setUtilizedAmount(BigDecimal.ZERO);
         CreditFacility saved = facilityRepository.save(facility);
@@ -222,5 +305,30 @@ public class CorporateController {
         CreditFacility updated = facilityRepository.save(existing);
         logger.info("Credit facility updated: facilityId={}, type='{}'", id, updated.getFacilityType());
         return ResponseEntity.ok(ApiResponse.success("Credit facility updated", updated));
+    }
+
+    /** DELETE /corporates/facilities/{id} — delete a facility (ADMIN only), blocked if instruments use it */
+    @DeleteMapping("/facilities/{id}")
+    public ResponseEntity<ApiResponse<Void>> deleteFacility(@PathVariable Long id, Principal principal) {
+        requireAdmin(principal);
+        CreditFacility existing = facilityRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Credit facility not found: " + id));
+
+        List<String> blockers = new ArrayList<>();
+        long lcs = lcRepository.countByCreditFacilityId(id);
+        long bgs = bgRepository.countByCreditFacilityId(id);
+        if (lcs > 0) blockers.add(lcs + " letter(s) of credit");
+        if (bgs > 0) blockers.add(bgs + " bank guarantee(s)");
+
+        if (!blockers.isEmpty()) {
+            String msg = "Cannot delete this credit facility: it is still used by " + String.join(", ", blockers)
+                    + ". Close or reassign those instruments first.";
+            logger.warn("Blocked credit facility deletion: facilityId={}, blockers={}", id, blockers);
+            throw new BadRequestException(msg);
+        }
+
+        facilityRepository.delete(existing);
+        logger.info("Credit facility deleted: facilityId={}, by admin='{}'", id, principal.getName());
+        return ResponseEntity.ok(ApiResponse.success("Credit facility deleted", null));
     }
 }

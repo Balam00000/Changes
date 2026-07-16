@@ -15,6 +15,8 @@ public interface BankGuaranteeService {
     BankGuarantee updateStatus(Long id, BankGuaranteeStatus status, String username);
     BankGuarantee submitForApproval(Long id, String username);
     BGClaim fileClaim(Long bgId, BigDecimal amount, String paymentDetails, String username);
+    BGClaim enableClaim(Long claimId, String username);
+    BGClaim submitClaim(Long claimId, String username);
     BGClaim processClaim(Long claimId, String statusStr, String username);
     List<BGClaim> getClaims(Long bgId);
 }

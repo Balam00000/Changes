@@ -107,8 +107,8 @@ export default function Profile() {
       {/* Page Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b dark:border-slate-900 pb-4">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">Security Credentials Portal</h1>
-          <p className="text-xs text-slate-400 mt-1">Manage corporate access coordinates, login handles, and security keys</p>
+          <h1 className="text-2xl font-extrabold tracking-tight">Profile</h1>
+          <p className="text-xs text-slate-400 mt-1">View your account information, update your email, and change your password</p>
         </div>
       </div>
 
@@ -145,35 +145,48 @@ export default function Profile() {
 
           <hr className="dark:border-slate-800 border-slate-100" />
 
-          {/* Secure Details Ledger */}
-          <div className="space-y-3.5 text-xs">
-            <div className="flex justify-between items-center py-0.5">
-              <span className="text-slate-400 font-medium">Security ID Status</span>
-              <span className="font-bold text-emerald-500 flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-emerald-500 animate-ping"></span>
-                {user?.status || 'ACTIVE'}
-              </span>
+          {/* Account Information */}
+          <div className="space-y-3">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+              <BadgeInfo className="h-4 w-4 text-brand-500" /> Account Information
+            </h4>
+            <div className="space-y-3 text-xs">
+              <div className="flex justify-between items-center py-0.5">
+                <span className="text-slate-400 font-medium">User ID</span>
+                <span className="font-bold dark:text-slate-200 text-slate-700 font-mono">{user?.id ?? '—'}</span>
+              </div>
+              <div className="flex justify-between items-center py-0.5">
+                <span className="text-slate-400 font-medium">Role</span>
+                <span className="font-bold dark:text-slate-200 text-slate-700">{user?.role?.replace('_', ' ')}</span>
+              </div>
+              <div className="flex justify-between items-center py-0.5">
+                <span className="text-slate-400 font-medium">Email</span>
+                <span className="font-bold dark:text-slate-200 text-slate-700 truncate max-w-[180px]">{user?.email}</span>
+              </div>
+              <div className="flex justify-between items-center py-0.5">
+                <span className="text-slate-400 font-medium">Linked Client</span>
+                <span className="font-bold dark:text-slate-200 text-slate-700">
+                  {user?.corporateClient?.companyName
+                    ? user.corporateClient.companyName
+                    : (user?.corporateClient?.id ?? user?.clientId ?? 'Not linked')}
+                </span>
+              </div>
+              <div className="flex justify-between items-center py-0.5">
+                <span className="text-slate-400 font-medium">Full Name</span>
+                <span className="font-bold dark:text-slate-200 text-slate-700">{user?.fullName}</span>
+              </div>
+              <div className="flex justify-between items-center py-0.5">
+                <span className="text-slate-400 font-medium">Account Status</span>
+                <span className="font-bold text-emerald-500 flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-emerald-500"></span>
+                  {user?.status || 'ACTIVE'}
+                </span>
+              </div>
+              <div className="flex justify-between items-center py-0.5">
+                <span className="text-slate-400 font-medium">Username</span>
+                <span className="font-bold dark:text-slate-200 text-slate-700 font-mono">@{user?.username}</span>
+              </div>
             </div>
-            
-            <div className="flex justify-between items-center py-0.5">
-              <span className="text-slate-400 font-medium">Corporate Email</span>
-              <span className="font-bold dark:text-slate-200 text-slate-700 truncate max-w-[180px]">{user?.email}</span>
-            </div>
-
-            <div className="flex justify-between items-center py-0.5">
-              <span className="text-slate-400 font-medium">Access Handle</span>
-              <span className="font-bold dark:text-slate-200 text-slate-700 font-mono">@{user?.username}</span>
-            </div>
-
-            <div className="flex justify-between items-center py-0.5">
-              <span className="text-slate-400 font-medium">Cryptographic Key</span>
-              <span className="font-mono text-[10px] text-brand-500 bg-brand-500/5 px-2 py-0.5 rounded border border-brand-500/20">BCrypt-AES256</span>
-            </div>
-          </div>
-
-          <div className="p-3.5 rounded-2xl bg-brand-500/5 border border-brand-500/10 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400 flex gap-2">
-            <BadgeInfo className="h-4 w-4 text-brand-500 flex-shrink-0 mt-0.5" />
-            <span>Updates synchronize instantaneously across the enterprise blockchain ledger and database registry.</span>
           </div>
         </motion.div>
 
@@ -185,8 +198,8 @@ export default function Profile() {
           className="lg:col-span-2 glass-card p-6 rounded-3xl space-y-6 border dark:border-slate-900 border-slate-200/60 bg-white/50 dark:bg-slate-900/40 backdrop-blur-md"
         >
           <div className="border-b dark:border-slate-800 pb-4">
-            <h3 className="text-lg font-bold tracking-tight">Access Control Synchronization</h3>
-            <p className="text-xs text-slate-400 mt-0.5">Modify authentication parameters. Leave password fields blank if you do not wish to rotate key coordinates.</p>
+            <h3 className="text-lg font-bold tracking-tight">Profile Details</h3>
+            <p className="text-xs text-slate-400 mt-0.5">Update your username and email. Leave the password fields blank unless you want to change your password.</p>
           </div>
 
           {/* Toast Notifications */}
@@ -242,7 +255,7 @@ export default function Profile() {
             <div className="space-y-4">
               <div className="flex items-center gap-2 text-xs font-bold text-slate-500 dark:text-brand-400">
                 <KeyRound className="h-4 w-4 text-brand-500" />
-                <span>ROTATION OF SECURITY PASSWORD (OPTIONAL)</span>
+                <span>SECURITY — CHANGE PASSWORD (OPTIONAL)</span>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

@@ -13,4 +13,5 @@ public interface ExportBillRepository extends JpaRepository<ExportBill, Long> {
     Optional<ExportBill> findByBillNumber(String billNumber);
     List<ExportBill> findAllByOrderByCreatedAtDesc();
     List<ExportBill> findByClientRelationshipManagerId(Long relationshipManagerId);
+    long countByClientId(Long clientId);
 }

@@ -3,8 +3,10 @@ import { useAuth } from '../context/AuthContext';
 import api from '../api/axios';
 import toast from 'react-hot-toast';
 import {
-  ShieldAlert, RefreshCw, ShieldCheck, Ban, User, ArrowUpCircle
+  ShieldAlert, RefreshCw, ShieldCheck, Ban, User, ArrowUpCircle, ChevronLeft, ChevronRight
 } from 'lucide-react';
+
+const SCREENINGS_PAGE_SIZE = 10;
 
 export default function ComplianceCases() {
   const { user } = useAuth();
@@ -19,18 +21,37 @@ export default function ComplianceCases() {
   const [resolving, setResolving] = useState(false);
   const [selectedCase, setSelectedCase] = useState<any | null>(null);
 
+  // Screening history pagination (10 records per page, server-side)
+  const [screenPage, setScreenPage] = useState(0); // zero-based
+  const [screenTotalPages, setScreenTotalPages] = useState(0);
+  const [screenTotalElements, setScreenTotalElements] = useState(0);
+
   // Resolution Form State
   const [resolution, setResolution] = useState({
     notes: '',
     assignedTo: 'compliance'
   });
 
+  const fetchScreenings = async (page: number) => {
+    try {
+      const res = await api.get('/compliance/screenings/paged', {
+        params: { page, size: SCREENINGS_PAGE_SIZE },
+      });
+      const body = res.data.data || {};
+      setScreenings(body.content || []);
+      setScreenTotalPages(body.totalPages ?? 0);
+      setScreenTotalElements(body.totalElements ?? 0);
+      setScreenPage(body.page ?? page);
+    } catch (err: any) {
+      console.error(err);
+      toast.error(err.response?.data?.message || 'Failed to load screening history');
+    }
+  };
+
   const fetchData = async () => {
     try {
       setLoading(true);
-      const scrRes = await api.get('/compliance/screenings');
-      setScreenings(scrRes.data.data || []);
-
+      await fetchScreenings(0);
       const casesRes = await api.get('/compliance/cases');
       setCases(casesRes.data.data || []);
     } catch (err: any) {
@@ -44,6 +65,11 @@ export default function ComplianceCases() {
   useEffect(() => {
     fetchData();
   }, []);
+
+  const goToScreeningPage = (page: number) => {
+    if (page < 0 || (screenTotalPages > 0 && page >= screenTotalPages)) return;
+    fetchScreenings(page);
+  };
 
   // decision: RESOLVED_CLEARED | RESOLVED_BLOCKED | ESCALATED
   const handleResolveCase = async (caseId: number, decision: string) => {
@@ -197,6 +223,36 @@ export default function ComplianceCases() {
                   )}
                 </tbody>
               </table>
+            </div>
+
+            {/* Pagination controls — 10 records per page */}
+            <div className="flex items-center justify-between pt-3 text-[11px]">
+              <span className="text-slate-400 font-semibold">
+                {screenTotalElements === 0
+                  ? 'No records'
+                  : `Showing ${screenPage * SCREENINGS_PAGE_SIZE + 1}–${Math.min((screenPage + 1) * SCREENINGS_PAGE_SIZE, screenTotalElements)} of ${screenTotalElements}`}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => goToScreeningPage(screenPage - 1)}
+                  disabled={screenPage <= 0}
+                  className="p-1.5 rounded-lg border dark:border-slate-800 border-slate-200 disabled:opacity-40 hover:bg-slate-500/10 transition-colors"
+                  aria-label="Previous page"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+                <span className="font-bold text-slate-500">
+                  Page {screenTotalPages === 0 ? 0 : screenPage + 1} of {screenTotalPages}
+                </span>
+                <button
+                  onClick={() => goToScreeningPage(screenPage + 1)}
+                  disabled={screenTotalPages === 0 || screenPage >= screenTotalPages - 1}
+                  className="p-1.5 rounded-lg border dark:border-slate-800 border-slate-200 disabled:opacity-40 hover:bg-slate-500/10 transition-colors"
+                  aria-label="Next page"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
             </div>
           </div>
         </div>

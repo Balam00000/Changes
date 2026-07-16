@@ -143,6 +143,10 @@ public class ExportBillServiceImpl implements ExportBillService {
         sanctionsScreeningService.screenEntity(bill.getDrawerName(), "DRAWER", "EXPORT_BILL", saved.getBillNumber());
         sanctionsScreeningService.screenEntity(bill.getDraweeName(), "DRAWEE", "EXPORT_BILL", saved.getBillNumber());
 
+        notifyBillEvent(saved, "Export Bill Created — " + saved.getBillNumber(),
+                "Export Bill " + saved.getBillNumber() + " (Amount: " + saved.getAmount() + " " + saved.getCurrency()
+                        + ") has been created and is now INITIATED.");
+
         return saved;
     }
 
@@ -179,6 +183,14 @@ public class ExportBillServiceImpl implements ExportBillService {
                 bill.getBillNumber(), oldStatus, status, username);
         auditLogService.log(null, username, "EXPORT_BILL_STATUS_UPDATE",
                 "Updated export bill " + bill.getBillNumber() + " status to: " + status, null);
+
+        if (status == ExportBillStatus.ACCEPTED && oldStatus != ExportBillStatus.ACCEPTED) {
+            notifyBillEvent(saved, "Export Bill Accepted — " + saved.getBillNumber(),
+                    "Export Bill " + saved.getBillNumber() + " has been ACCEPTED by the drawee/collecting bank.");
+        } else if (status == ExportBillStatus.PAID && oldStatus != ExportBillStatus.PAID) {
+            notifyBillEvent(saved, "Export Bill Paid — " + saved.getBillNumber(),
+                    "Export Bill " + saved.getBillNumber() + " has been marked PAID.");
+        }
 
         return saved;
     }
@@ -284,6 +296,9 @@ public class ExportBillServiceImpl implements ExportBillService {
             auditLogService.log(null, username, "EXPORT_BILL_SETTLED_VIA_COLLECTION",
                     "Export bill " + parentBill.getBillNumber() + " set to PAID following settlement of collection instruction "
                             + instruction.getInstructionRef(), null);
+            notifyBillEvent(parentBill, "Export Bill Paid — " + parentBill.getBillNumber(),
+                    "Export Bill " + parentBill.getBillNumber() + " has been marked PAID following settlement of collection instruction "
+                            + instruction.getInstructionRef() + ".");
         }
 
         return saved;
@@ -339,6 +354,15 @@ public class ExportBillServiceImpl implements ExportBillService {
                 "Recorded " + settlementType + " payment of " + paymentAmount + " " + bill.getCurrency()
                         + " on export bill " + bill.getBillNumber() + " (paid total " + newPaid + " of " + bill.getAmount() + ")", null);
 
+        if ("FULL".equals(settlementType)) {
+            notifyBillEvent(bill, "Export Bill Paid — " + bill.getBillNumber(),
+                    "Export Bill " + bill.getBillNumber() + " has been fully PAID (" + newPaid + " " + bill.getCurrency() + ").");
+        } else {
+            notifyBillEvent(bill, "Export Bill Partially Paid — " + bill.getBillNumber(),
+                    "A partial payment of " + paymentAmount + " " + bill.getCurrency() + " was recorded on Export Bill "
+                            + bill.getBillNumber() + " (paid " + newPaid + " of " + bill.getAmount() + ").");
+        }
+
         return savedPayment;
     }
 
@@ -382,6 +406,24 @@ public class ExportBillServiceImpl implements ExportBillService {
 
         logger.info("Overdue detection complete: {} export bill(s) marked OVERDUE", count);
         return count;
+    }
+
+    /**
+     * Sends a lifecycle notification to the export bill's client (and their RM, if assigned).
+     * Failures are logged and swallowed so a notification problem never rolls back the business action.
+     */
+    private void notifyBillEvent(ExportBill bill, String title, String message) {
+        try {
+            if (bill.getClient() != null) {
+                notificationService.sendNotification(bill.getClient().getId(), title, message, "EXPORT_BILL");
+                Long rmId = bill.getClient().getRelationshipManagerId();
+                if (rmId != null) {
+                    notificationService.sendNotification(rmId, title, message, "EXPORT_BILL");
+                }
+            }
+        } catch (Exception e) {
+            logger.error("Failed to send export bill notification for bill='{}': {}", bill.getBillNumber(), e.getMessage(), e);
+        }
     }
 
     private void notifyOverdue(ExportBill bill) {

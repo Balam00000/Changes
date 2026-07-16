@@ -10,4 +10,5 @@ import java.util.List;
 public interface CreditFacilityRepository extends JpaRepository<CreditFacility, Long> {
     List<CreditFacility> findByClientId(Long clientId);
     List<CreditFacility> findByClientRelationshipManagerId(Long relationshipManagerId);
+    long countByClientId(Long clientId);
 }

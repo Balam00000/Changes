@@ -13,4 +13,5 @@ public interface CollectionInstructionRepository extends JpaRepository<Collectio
     Optional<CollectionInstruction> findByInstructionRef(String instructionRef);
     List<CollectionInstruction> findAllByOrderByCreatedAtDesc();
     List<CollectionInstruction> findByClientRelationshipManagerId(Long relationshipManagerId);
+    long countByClientId(Long clientId);
 }

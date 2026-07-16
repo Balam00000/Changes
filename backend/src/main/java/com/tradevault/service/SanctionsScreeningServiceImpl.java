@@ -133,6 +133,12 @@ public class SanctionsScreeningServiceImpl implements SanctionsScreeningService 
         return screenings;
     }
 
+    public org.springframework.data.domain.Page<SanctionsScreening> getScreenings(
+            org.springframework.data.domain.Pageable pageable) {
+        logger.debug("Fetching sanctions screenings page {} (size {})", pageable.getPageNumber(), pageable.getPageSize());
+        return screeningRepository.findAllByOrderByScreenedAtDesc(pageable);
+    }
+
     public List<ComplianceCase> getAllCases() {
         logger.debug("Fetching all compliance cases ordered by creation date");
         List<ComplianceCase> cases = caseRepository.findAllByOrderByCreatedAtDesc();

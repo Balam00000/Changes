@@ -58,6 +58,8 @@ export const bgApi = {
   submit:       (id: number)     => api.put<ApiResponse<BankGuarantee>>(`/bgs/${id}/submit`),
   getClaims:    (id: number)     => api.get<ApiResponse<BGClaim[]>>(`/bgs/${id}/claims`),
   fileClaim:    (id: number, d: any) => api.post<ApiResponse<BGClaim>>(`/bgs/${id}/claims`, d),
+  enableClaim:  (claimId: number) => api.put<ApiResponse<BGClaim>>(`/bgs/claims/${claimId}/enable`),
+  submitClaim:  (claimId: number) => api.put<ApiResponse<BGClaim>>(`/bgs/claims/${claimId}/submit`),
   processClaim: (claimId: number, d: { status: string }) => api.put<ApiResponse<BGClaim>>(`/bgs/claims/${claimId}`, d),
 };
 
@@ -82,9 +84,11 @@ export const corporateApi = {
   getById:        (id: number)     => api.get<ApiResponse<CorporateClient>>(`/corporates/${id}`),
   create:         (data: any)      => api.post<ApiResponse<CorporateClient>>('/corporates', data),
   update:         (id: number, d: any) => api.put<ApiResponse<CorporateClient>>(`/corporates/${id}`, d),
+  remove:         (id: number)     => api.delete<ApiResponse<void>>(`/corporates/${id}`),
   getFacilities:  (clientId: number) => api.get<ApiResponse<CreditFacility[]>>(`/corporates/${clientId}/facilities`),
   createFacility: (data: any, params?: { clientId: number }) => api.post<ApiResponse<CreditFacility>>('/corporates/facilities', data, { params }),
   updateFacility: (id: number, d: any) => api.put<ApiResponse<CreditFacility>>(`/corporates/facilities/${id}`, d),
+  removeFacility: (id: number)     => api.delete<ApiResponse<void>>(`/corporates/facilities/${id}`),
 };
 
 /* ── Compliance APIs — /compliance ─────────────────────────────────────────── */
@@ -92,6 +96,9 @@ export const complianceApi = {
   getCases:      (params?: any) => api.get<ApiResponse<ComplianceCase[]>>('/compliance/cases', { params }),
   resolveCase:   (caseId: number, d: { action: string; remarks: string }) => api.put<ApiResponse<ComplianceCase>>(`/compliance/cases/${caseId}/resolve`, d),
   getScreenings: (params?: any) => api.get<ApiResponse<SanctionsScreening[]>>('/compliance/screenings', { params }),
+  getScreeningsPaged: (page: number, size: number) =>
+    api.get<ApiResponse<{ content: SanctionsScreening[]; page: number; size: number; totalElements: number; totalPages: number; first: boolean; last: boolean }>>(
+      '/compliance/screenings/paged', { params: { page, size } }),
 };
 
 /* ── Analytics APIs — /analytics ────────────────────────────────────────────── */

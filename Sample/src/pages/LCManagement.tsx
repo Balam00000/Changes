@@ -8,6 +8,7 @@ import {
   CheckCircle, AlertTriangle, ArrowRight, Eye,
   Ship, Landmark, ShieldCheck, Lock
 } from 'lucide-react';
+import ComplianceHoldPanel from '../components/ComplianceHoldPanel';
 
 export default function LCManagement() {
   const { user } = useAuth();
@@ -15,13 +16,16 @@ export default function LCManagement() {
   const isOps    = user?.role === 'OPERATIONS';
   const isRM     = user?.role === 'RELATIONSHIP_MANAGER';
   const isAdmin  = user?.role === 'ADMIN';
+  // Activation (-> ACTIVE) is restricted to Admin / Trade Operations; RM may approve but not activate.
+  const canActivate = isOps || isAdmin;
   const corporateClientId = user?.corporateClient?.id ?? null;
-  
+
   // Data State
   const [lcs, setLcs] = useState<any[]>([]);
   const [facilities, setFacilities] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedLc, setSelectedLc] = useState<any | null>(null);
+  const [complianceHoldMsg, setComplianceHoldMsg] = useState<string | null>(null);
 
   // Amendments & Drawings State
   const [amendments, setAmendments] = useState<any[]>([]);
@@ -185,6 +189,7 @@ export default function LCManagement() {
 
   const handleStatusUpdate = async (lcId: number, newStatus: string) => {
     try {
+      setComplianceHoldMsg(null);
       const res = await api.put(`/lcs/${lcId}/status`, { status: newStatus });
       setLcs(prev => prev.map(item => item.id === lcId ? res.data.data : item));
       if (selectedLc?.id === lcId) {
@@ -194,7 +199,13 @@ export default function LCManagement() {
       fetchLcs();
     } catch (e: any) {
       console.error(e);
-      toast.error(e.response?.data?.message || 'Error updating LC status');
+      const msg = e.response?.data?.message || e.message || 'Error updating LC status';
+      if (msg.includes('COMPLIANCE_HOLD')) {
+        setComplianceHoldMsg(msg);
+        toast.error('Compliance hold: status change blocked pending sanctions clearance.');
+      } else {
+        toast.error(msg);
+      }
     }
   };
 
@@ -534,6 +545,8 @@ export default function LCManagement() {
                     </div>
                   </div>
 
+                  <ComplianceHoldPanel message={complianceHoldMsg} onDismiss={() => setComplianceHoldMsg(null)} />
+
                   {/* LC Lifecycle Progress Tracker */}
                   <div className="space-y-3 p-4 rounded-2xl dark:bg-slate-950/40 bg-slate-50 border dark:border-slate-900 border-slate-200">
                     <h5 className="font-bold text-xs uppercase tracking-wider text-slate-400">LC Progress Stages</h5>
@@ -613,7 +626,14 @@ export default function LCManagement() {
                       </div>
                     )}
 
-                    {(isOps || isRM || isAdmin) && selectedLc.status === 'APPROVED' && (
+                    {isRM && selectedLc.status === 'APPROVED' && (
+                      <div className="p-3 rounded-xl bg-slate-500/10 border border-slate-500/20 text-slate-400 text-[10px] font-semibold flex gap-2 items-start">
+                        <Lock className="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />
+                        <span>This LC is approved. Activation is performed by Admin or Trade Operations.</span>
+                      </div>
+                    )}
+
+                    {canActivate && selectedLc.status === 'APPROVED' && (
                       <div className="space-y-2">
                         <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 text-[10px] font-semibold flex gap-2 items-start">
                           <Landmark className="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />
@@ -721,7 +741,7 @@ export default function LCManagement() {
                 <div className="space-y-4">
                   <div className="flex justify-between items-center border-b dark:border-slate-800 pb-2">
                     <h4 className="font-bold text-xs uppercase tracking-wider text-slate-400">Presentation of Drawings</h4>
-                    {isClient && selectedLc.status === 'ACTIVE' && (
+                    {isClient && (selectedLc.status === 'ACTIVE' || selectedLc.status === 'AMENDED') && (
                       <button
                         onClick={() => {
                           setDrawing({

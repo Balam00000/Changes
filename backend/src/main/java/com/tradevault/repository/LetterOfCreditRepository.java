@@ -17,4 +17,6 @@ public interface LetterOfCreditRepository extends JpaRepository<LetterOfCredit, 
     List<LetterOfCredit> findAllByOrderByCreatedAtDesc();
     List<LetterOfCredit> findByStatusAndExpiryDateBefore(LetterOfCreditStatus status, LocalDate date);
     List<LetterOfCredit> findByClientRelationshipManagerId(Long relationshipManagerId);
+    long countByClientId(Long clientId);
+    long countByCreditFacilityId(Long creditFacilityId);
 }

@@ -348,13 +348,13 @@ export default function Dashboard() {
               <ShieldAlert className="h-5 w-5" />
             </div>
           </div>
-          <div className="mt-4 flex items-center gap-1.5 text-xs text-rose-500 font-semibold badge-pulse">
+          <div className="mt-4 flex items-center gap-1.5 text-xs text-rose-500 font-semibold ">
             <span>High match case investigation triggered</span>
           </div>
         </motion.div>
       </div>
 
-      {/* OVERDUE EXPOSURE STRIP */}
+      {/* OVERDUE EXPOSURE STRIP
       <div className="glass-card p-5 rounded-3xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-l-4 border-l-rose-500">
         <div className="flex items-center gap-3">
           <div className="h-10 w-10 rounded-2xl bg-rose-500/10 flex items-center justify-center text-rose-500">
@@ -371,7 +371,7 @@ export default function Dashboard() {
           <p className="text-2xl font-black tracking-tight text-rose-500">{formatCurrency(stats?.overdueAmount || 0)}</p>
           <p className="text-[10px] text-slate-400 uppercase font-bold">Total Overdue Amount</p>
         </div>
-      </div>
+      </div> */}
 
       {/* 2. ROLE-BASED WORKSPACES */}
 

@@ -21,7 +21,7 @@ export default function Layout({ children }: LayoutProps) {
       (!localStorage.getItem('theme') && window.matchMedia('(prefers-color-scheme: dark)').matches);
   });
 
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [notifications, setNotifications] = useState<any[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
 
@@ -76,15 +76,25 @@ export default function Layout({ children }: LayoutProps) {
   };
 
   return (
-    <div className="min-h-screen flex transition-colors duration-300 dark:bg-slate-950 bg-white">
+    /* UPDATED: Changed min-h-screen to h-screen overflow-hidden to lock viewport */
+    <div className="h-screen w-full flex overflow-hidden transition-colors duration-300 dark:bg-slate-950 bg-white relative">
       {/* Background Decorative Blur Gradients */}
-      <div className="glow-bg top-0 left-0 bg-brand-400 opacity-10 dark:opacity-20"></div>
-      <div className="glow-bg bottom-0 right-0 bg-blue-500 opacity-10 dark:opacity-10"></div>
+      <div className="glow-bg top-0 left-0 bg-brand-400 opacity-10 dark:opacity-20 pointer-events-none"></div>
+      <div className="glow-bg bottom-0 right-0 bg-blue-500 opacity-10 dark:opacity-10 pointer-events-none"></div>
+
+      {/* Mobile Backdrop Overlay */}
+      {sidebarOpen && (
+        <div 
+          className="fixed inset-0 z-30 bg-slate-900/50 backdrop-blur-sm lg:hidden"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
 
       {/* Sidebar navigation */}
-      <aside className={`fixed lg:static inset-y-0 left-0 z-40 w-64 transform ${sidebarOpen ? 'translate-x-0' : '-translate-x-0'} transition-transform duration-300 lg:translate-x-0 border-r dark:border-slate-900 border-slate-200 dark:bg-slate-900/80 bg-white/80 backdrop-blur-md flex flex-col`}>
+      {/* UPDATED: Added h-full to guarantee sidebar stays fixed strictly to viewport height */}
+      <aside className={`fixed lg:static inset-y-0 left-0 z-40 w-64 h-full transform ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'} transition-transform duration-300 lg:translate-x-0 border-r dark:border-slate-900 border-slate-200 dark:bg-slate-900/80 bg-white/80 backdrop-blur-md flex flex-col flex-shrink-0`}>
         {/* Sidebar Header Title */}
-        <div className="h-16 flex items-center justify-between px-6 border-b dark:border-slate-900 border-slate-200">
+        <div className="h-16 flex items-center justify-between px-6 border-b dark:border-slate-900 border-slate-200 flex-shrink-0">
           <Link to="/" className="flex items-center gap-2">
             <ShieldCheck className="h-8 w-8 text-brand-500 animate-pulse" />
             <span className="text-xl font-bold tracking-tight bg-gradient-to-r from-brand-600 to-brand-400 bg-clip-text text-transparent dark:from-white dark:to-brand-300">
@@ -99,7 +109,7 @@ export default function Layout({ children }: LayoutProps) {
         {/* User Card inside Sidebar */}
         <Link
           to="/profile"
-          className="p-4 border-b dark:border-slate-900 border-slate-200 bg-slate-50/50 dark:bg-slate-900/50 hover:bg-slate-100/50 dark:hover:bg-slate-800/50 transition-colors flex items-center justify-between group"
+          className="p-4 border-b dark:border-slate-900 border-slate-200 bg-slate-50/50 dark:bg-slate-900/50 hover:bg-slate-100/50 dark:hover:bg-slate-800/50 transition-colors flex items-center justify-between group flex-shrink-0"
         >
           <div className="flex items-center gap-3 overflow-hidden">
             <div className="h-10 w-10 rounded-xl bg-brand-500/10 flex items-center justify-center border border-brand-500/30 group-hover:bg-brand-500/20 transition-colors">
@@ -112,7 +122,7 @@ export default function Layout({ children }: LayoutProps) {
           </div>
         </Link>
 
-        {/* Menu Items */}
+        {/* Menu Items — Independent vertical scrolling for sidebar options */}
         <nav className="flex-1 px-4 py-4 space-y-1 overflow-y-auto">
           {filteredMenuItems.map((item) => {
             const Icon = item.icon;
@@ -134,7 +144,7 @@ export default function Layout({ children }: LayoutProps) {
         </nav>
 
         {/* Sidebar Footer: Theme Toggle & Logout */}
-        <div className="p-4 border-t dark:border-slate-900 border-slate-200 space-y-2">
+        <div className="p-4 border-t dark:border-slate-900 border-slate-200 space-y-2 flex-shrink-0">
           <button
             onClick={() => setDarkMode(!darkMode)}
             className="w-full flex items-center justify-between px-4 py-2.5 rounded-xl text-sm font-medium dark:text-slate-400 text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
@@ -156,9 +166,11 @@ export default function Layout({ children }: LayoutProps) {
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
+      {/* UPDATED: Added h-full to fit exact viewport height */}
+      <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden relative">
         {/* Top Navbar */}
-        <header className="h-16 border-b dark:border-slate-900 border-slate-200 dark:bg-slate-950/80 bg-white/80 backdrop-blur-md flex items-center justify-between px-6 z-30">
+        {/* UPDATED: Added flex-shrink-0 to prevent header from squishing */}
+        <header className="h-16 flex-shrink-0 border-b dark:border-slate-900 border-slate-200 dark:bg-slate-950/80 bg-white/80 backdrop-blur-md flex items-center justify-between px-6 z-20">
           <div className="flex items-center gap-4">
             <button className="lg:hidden p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800" onClick={() => setSidebarOpen(true)}>
               <Menu className="h-6 w-6" />
@@ -169,7 +181,6 @@ export default function Layout({ children }: LayoutProps) {
           </div>
 
           <div className="flex items-center gap-4 relative">
-            {/* Bell icon — navigates to Notifications page */}
             <button
               onClick={() => navigate('/notifications')}
               className="p-2 rounded-xl relative border dark:border-slate-900 border-slate-200 dark:hover:bg-slate-900 hover:bg-slate-100 transition-colors"
@@ -185,7 +196,7 @@ export default function Layout({ children }: LayoutProps) {
           </div>
         </header>
 
-        {/* Nested Content Pages */}
+        {/* Nested Content Pages — ONLY THIS PART WILL SCROLL */}
         <main className="flex-1 overflow-y-auto p-6 md:p-8 relative z-10">
           {children}
         </main>

@@ -18,16 +18,20 @@ public interface ExportBillService {
     ExportBill createBill(ExportBill bill, Long clientId, String username);
     ExportBill updateBillStatus(Long id, ExportBillStatus status, String trackingStatus, String username);
 
+    // Workflow actions
+    ExportBill issueCollection(Long billId, String username);
+    ExportBill sendToBank(Long billId, String username);
+
     List<CollectionInstruction> getAllInstructions();
     List<CollectionInstruction> getInstructionsByClientId(Long clientId);
     List<CollectionInstruction> getInstructionsByRelationshipManagerId(Long rmId);
     CollectionInstruction createInstruction(CollectionInstruction instruction, Long clientId, String username);
     CollectionInstruction updateInstructionStatus(Long id, CollectionInstructionStatus status, String username);
 
-    // Payment & settlement (BILL-003)
+    // Payment & settlement
     BillPayment recordPayment(Long billId, BigDecimal paymentAmount, LocalDate paymentDate, String paymentReference, String username);
     List<BillPayment> getPaymentsByBillId(Long billId);
 
-    // Overdue detection (BILL-004)
+    // Overdue detection
     int markOverdueBills();
 }

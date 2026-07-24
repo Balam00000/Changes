@@ -285,22 +285,101 @@ public class ExportBillServiceImpl implements ExportBillService {
         auditLogService.log(null, username, "COLLECTION_INSTRUCTION_UPDATE",
                 "Updated collection instruction " + instruction.getInstructionRef() + " status to: " + status, null);
 
-        // BILL-002: when a collection instruction settles, propagate PAID to the parent export bill
-        if (status == CollectionInstructionStatus.SETTLED && instruction.getExportBill() != null) {
+        // BILL-002: when a collection instruction status changes, propagate to parent export bill
+        if (instruction.getExportBill() != null) {
             ExportBill parentBill = instruction.getExportBill();
-            ExportBillStatus previousBillStatus = parentBill.getStatus();
-            parentBill.setStatus(ExportBillStatus.PAID);
-            billRepository.save(parentBill);
-            logger.info("BILL-002: Parent Export Bill '{}' marked PAID (from '{}') due to settled instruction '{}'",
-                    parentBill.getBillNumber(), previousBillStatus, instruction.getInstructionRef());
-            auditLogService.log(null, username, "EXPORT_BILL_SETTLED_VIA_COLLECTION",
-                    "Export bill " + parentBill.getBillNumber() + " set to PAID following settlement of collection instruction "
-                            + instruction.getInstructionRef(), null);
-            notifyBillEvent(parentBill, "Export Bill Paid — " + parentBill.getBillNumber(),
-                    "Export Bill " + parentBill.getBillNumber() + " has been marked PAID following settlement of collection instruction "
-                            + instruction.getInstructionRef() + ".");
+            if (status == CollectionInstructionStatus.SETTLED || status == CollectionInstructionStatus.COLLECTED) {
+                parentBill.setStatus(ExportBillStatus.PAID);
+                billRepository.save(parentBill);
+                logger.info("Parent Export Bill '{}' marked PAID due to settled instruction '{}'",
+                        parentBill.getBillNumber(), instruction.getInstructionRef());
+            } else if (status == CollectionInstructionStatus.DISPUTED) {
+                parentBill.setStatus(ExportBillStatus.DISHONOURED);
+                billRepository.save(parentBill);
+                logger.info("Parent Export Bill '{}' marked DISHONOURED due to disputed instruction '{}'",
+                        parentBill.getBillNumber(), instruction.getInstructionRef());
+            } else if (status == CollectionInstructionStatus.RETURNED) {
+                parentBill.setStatus(ExportBillStatus.RETURNED);
+                billRepository.save(parentBill);
+                logger.info("Parent Export Bill '{}' marked RETURNED due to returned instruction '{}'",
+                        parentBill.getBillNumber(), instruction.getInstructionRef());
+            } else if (status == CollectionInstructionStatus.SENT || status == CollectionInstructionStatus.ACKNOWLEDGED_BY_BANK) {
+                parentBill.setStatus(ExportBillStatus.SENT_FOR_COLLECTION);
+                billRepository.save(parentBill);
+            }
         }
 
+        return saved;
+    }
+
+    @Transactional
+    public ExportBill issueCollection(Long billId, String username) {
+        logger.info("Issue collection requested for billId={} by username='{}'", billId, username);
+        ExportBill bill = getBillById(billId);
+        bill.setStatus(ExportBillStatus.LODGED);
+        bill.setTrackingStatus("DOCUMENT_COLLECTION_ISSUED");
+        ExportBill saved = billRepository.save(bill);
+
+        // Ensure collection instruction exists
+        List<CollectionInstruction> existing = instructionRepository.findByClientId(bill.getClient().getId());
+        CollectionInstruction col = existing.stream()
+                .filter(c -> c.getExportBill() != null && c.getExportBill().getId().equals(billId))
+                .findFirst()
+                .orElse(null);
+
+        if (col == null) {
+            col = new CollectionInstruction();
+            col.setClient(bill.getClient());
+            col.setExportBill(bill);
+            col.setInstructionRef("COL-" + bill.getBillNumber());
+            col.setAmount(bill.getAmount());
+            col.setCurrency(bill.getCurrency());
+            col.setTenureType("SIGHT");
+            col.setInstructionType(CollectionInstructionType.DP);
+            col.setDraweeName(bill.getDraweeName());
+            col.setInstructionDate(LocalDate.now());
+            col.setStatus(CollectionInstructionStatus.PENDING);
+            instructionRepository.save(col);
+        }
+
+        auditLogService.log(null, username, "ISSUE_COLLECTION", "Issued Document Collection for bill: " + bill.getBillNumber(), null);
+        notifyBillEvent(saved, "Document Collection Issued", "Document Collection issued for Export Bill " + bill.getBillNumber());
+        return saved;
+    }
+
+    @Transactional
+    public ExportBill sendToBank(Long billId, String username) {
+        logger.info("Send to Bank requested for billId={} by username='{}'", billId, username);
+        ExportBill bill = getBillById(billId);
+        bill.setStatus(ExportBillStatus.SENT_FOR_COLLECTION);
+        bill.setTrackingStatus("SENT_TO_COLLECTING_BANK");
+        ExportBill saved = billRepository.save(bill);
+
+        List<CollectionInstruction> existing = instructionRepository.findByClientId(bill.getClient().getId());
+        CollectionInstruction col = existing.stream()
+                .filter(c -> c.getExportBill() != null && c.getExportBill().getId().equals(billId))
+                .findFirst()
+                .orElse(null);
+
+        if (col == null) {
+            col = new CollectionInstruction();
+            col.setClient(bill.getClient());
+            col.setExportBill(bill);
+            col.setInstructionRef("COL-" + bill.getBillNumber());
+            col.setAmount(bill.getAmount());
+            col.setCurrency(bill.getCurrency());
+            col.setTenureType("SIGHT");
+            col.setInstructionType(CollectionInstructionType.DP);
+            col.setDraweeName(bill.getDraweeName());
+            col.setInstructionDate(LocalDate.now());
+            col.setStatus(CollectionInstructionStatus.SENT);
+        } else {
+            col.setStatus(CollectionInstructionStatus.SENT);
+        }
+        instructionRepository.save(col);
+
+        auditLogService.log(null, username, "SEND_TO_BANK", "Sent Document Collection to bank for bill: " + bill.getBillNumber(), null);
+        notifyBillEvent(saved, "Document Collection Sent to Bank", "Export Bill " + bill.getBillNumber() + " sent to collecting bank.");
         return saved;
     }
 

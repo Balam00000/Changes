@@ -70,6 +70,12 @@ INSERT IGNORE INTO `export_bills` (`id`, `client_id`, `bill_number`, `amount`, `
 (1, 1, 'EXP-BILL-5001', 750000.00, 'USD', 'DOCUMENTS_SENT', 'Acme Industrial Holdings', 'EuroDistribution SA', '2026-08-20', 'Deutsche Bank Frankfurt', 'COURIER_DISPATCHED'),
 (2, 3, 'EXP-BILL-5002', 2200000.00, 'USD', 'ACCEPTED', 'Nexus Electronics Corp', 'Shenzhen Semiconductor Co', '2026-07-15', 'Standard Chartered HK', 'DOCUMENTS_ACCEPTED_BY_DRAWEE');
 
+-- Insert Export Bill Documents
+INSERT IGNORE INTO `export_bill_documents` (`id`, `export_bill_id`, `file_name`, `document_type`, `uploaded_by`, `uploaded_date`, `file_size`, `file_path`, `review_status`, `invoice_verified`, `packing_list_verified`, `bill_of_lading_verified`, `amount_verified`, `beneficiary_verified`, `signature_verified`, `remarks`, `collection_status`) VALUES
+(1, 1, 'Commercial_Invoice_EXP5001.pdf', 'Commercial Invoice', 'client', NOW(), 1048576, 'uploads/documents/sample_invoice.pdf', 'PENDING', false, false, false, false, false, false, 'Initial client upload for Export Bill EXP-BILL-5001', 'SENT'),
+(2, 1, 'Bill_of_Lading_EXP5001.pdf', 'Bill of Lading', 'client', NOW(), 2097152, 'uploads/documents/sample_bol.pdf', 'PENDING', false, false, false, false, false, false, 'Carrier issued Bill of Lading', 'SENT');
+
+
 -- Insert Collection Instructions
 INSERT IGNORE INTO `collection_instructions` (`id`, `client_id`, `instruction_ref`, `amount`, `currency`, `tenure_type`, `drawee_name`, `status`, `instruction_details`) VALUES
 (1, 1, 'COL-INST-101', 450000.00, 'USD', 'SIGHT', 'Ontario Heavy Metals Corp', 'PROCESSING', 'Deliver documents against payment (DP) standard sight draft procedure.'),

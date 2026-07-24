@@ -31,6 +31,7 @@ public class TradeReportServiceImpl implements TradeReportService {
     private final CreditFacilityRepository creditFacilityRepository;
     private final ComplianceCaseRepository complianceCaseRepository;
     private final LCDrawingRepository lcDrawingRepository;
+    private final CorporateClientRepository corporateClientRepository;
 
     public TradeReportServiceImpl(
             TradeReportRepository tradeReportRepository,
@@ -39,7 +40,8 @@ public class TradeReportServiceImpl implements TradeReportService {
             ExportBillRepository exportBillRepository,
             CreditFacilityRepository creditFacilityRepository,
             ComplianceCaseRepository complianceCaseRepository,
-            LCDrawingRepository lcDrawingRepository) {
+            LCDrawingRepository lcDrawingRepository,
+            CorporateClientRepository corporateClientRepository) {
         this.tradeReportRepository = tradeReportRepository;
         this.letterOfCreditRepository = letterOfCreditRepository;
         this.bankGuaranteeRepository = bankGuaranteeRepository;
@@ -47,6 +49,7 @@ public class TradeReportServiceImpl implements TradeReportService {
         this.creditFacilityRepository = creditFacilityRepository;
         this.complianceCaseRepository = complianceCaseRepository;
         this.lcDrawingRepository = lcDrawingRepository;
+        this.corporateClientRepository = corporateClientRepository;
     }
 
     public List<TradeReport> getAllReports() {
@@ -59,24 +62,38 @@ public class TradeReportServiceImpl implements TradeReportService {
         return tradeReportRepository.findByScopeOrderByGeneratedDateDesc(scope);
     }
 
+    @Override
     @Transactional
     public TradeReport generateReport(ReportScope scope) {
-        logger.info("Generating real-time trade report for scope: {}", scope);
+        return generateReport(scope, null);
+    }
 
-        long lcsCount = letterOfCreditRepository.count();
-        long bgsCount = bankGuaranteeRepository.count();
-        long billsCount = exportBillRepository.count();
+    @Override
+    @Transactional
+    public TradeReport generateReport(ReportScope scope, Long clientId) {
+        logger.info("Generating real-time trade report for scope: {}, clientId: {}", scope, clientId);
+
+        String clientName = "All Clients Aggregate";
+        if (clientId != null) {
+            clientName = corporateClientRepository.findById(clientId)
+                    .map(com.tradevault.entity.CorporateClient::getCompanyName)
+                    .orElse("Client #" + clientId);
+        }
+
+        long lcsCount = clientId != null ? letterOfCreditRepository.findByClientId(clientId).size() : letterOfCreditRepository.count();
+        long bgsCount = clientId != null ? bankGuaranteeRepository.findByClientId(clientId).size() : bankGuaranteeRepository.count();
+        long billsCount = clientId != null ? exportBillRepository.findByClientId(clientId).size() : exportBillRepository.count();
         long instrumentsIssued = lcsCount + bgsCount + billsCount;
 
-        BigDecimal totalLCValue = letterOfCreditRepository.findAll().stream()
+        BigDecimal totalLCValue = (clientId != null ? letterOfCreditRepository.findByClientId(clientId) : letterOfCreditRepository.findAll()).stream()
                 .map(lc -> lc.getAmount() != null ? lc.getAmount() : BigDecimal.ZERO)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-        BigDecimal totalBGValue = bankGuaranteeRepository.findAll().stream()
+        BigDecimal totalBGValue = (clientId != null ? bankGuaranteeRepository.findByClientId(clientId) : bankGuaranteeRepository.findAll()).stream()
                 .map(bg -> bg.getAmount() != null ? bg.getAmount() : BigDecimal.ZERO)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-        BigDecimal totalBillValue = exportBillRepository.findAll().stream()
+        BigDecimal totalBillValue = (clientId != null ? exportBillRepository.findByClientId(clientId) : exportBillRepository.findAll()).stream()
                 .map(eb -> eb.getAmount() != null ? eb.getAmount() : BigDecimal.ZERO)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
@@ -84,7 +101,9 @@ public class TradeReportServiceImpl implements TradeReportService {
 
         // Facility Utilisation Rate
         double facilityUtilisationRate = 0.0;
-        List<com.tradevault.entity.CreditFacility> facilities = creditFacilityRepository.findAll();
+        List<com.tradevault.entity.CreditFacility> facilities = clientId != null
+                ? creditFacilityRepository.findByClientId(clientId)
+                : creditFacilityRepository.findAll();
         if (!facilities.isEmpty()) {
             BigDecimal totalLimits = facilities.stream()
                     .map(f -> f.getLimitAmount() != null ? f.getLimitAmount() : BigDecimal.ZERO)
@@ -115,16 +134,18 @@ public class TradeReportServiceImpl implements TradeReportService {
 
         double avgProcessingDays = 4.2; // Historical baseline average
 
+        String safeClientName = clientName.replace("\"", "\\\"");
         String metricsJson = String.format(
-                "{\"instrumentsIssued\":%d,\"totalTradeValue\":%.2f,\"facilityUtilisationRate\":%.2f,\"avgProcessingDays\":%.2f,\"complianceFlags\":%d,\"drawingSuccessRate\":%.2f}",
-                instrumentsIssued, totalTradeValue, facilityUtilisationRate, avgProcessingDays, complianceFlags, drawingSuccessRate
+                "{\"instrumentsIssued\":%d,\"totalTradeValue\":%.2f,\"facilityUtilisationRate\":%.2f,\"avgProcessingDays\":%.2f,\"complianceFlags\":%d,\"drawingSuccessRate\":%.2f,\"clientId\":%s,\"clientName\":\"%s\"}",
+                instrumentsIssued, totalTradeValue, facilityUtilisationRate, avgProcessingDays, complianceFlags, drawingSuccessRate,
+                clientId != null ? clientId : "null", safeClientName
         );
 
         TradeReport report = new TradeReport(scope, metricsJson);
         report.setGeneratedDate(LocalDateTime.now());
         TradeReport saved = tradeReportRepository.save(report);
 
-        logger.info("Trade report successfully generated and saved with ID={}", saved.getId());
+        logger.info("Trade report successfully generated for client '{}' and saved with ID={}", clientName, saved.getId());
         return saved;
     }
 

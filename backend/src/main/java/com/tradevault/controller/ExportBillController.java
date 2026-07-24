@@ -4,42 +4,47 @@ import com.tradevault.dto.ApiResponse;
 import com.tradevault.entity.BillPayment;
 import com.tradevault.entity.CollectionInstruction;
 import com.tradevault.entity.ExportBill;
+import com.tradevault.entity.ExportBillDocument;
 import com.tradevault.entity.User;
 import com.tradevault.service.ExportBillService;
+import com.tradevault.service.ExportBillDocumentService;
 import com.tradevault.security.TradeSecurityService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import com.tradevault.repository.UserRepository;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import com.tradevault.entity.enums.ExportBillStatus;
 import com.tradevault.entity.enums.CollectionInstructionStatus;
 import org.springframework.web.bind.annotation.*;
-import java.util.Collections;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.math.BigDecimal;
 import java.security.Principal;
 import java.time.LocalDate;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
 @RestController
-@RequestMapping("/bills")
+@RequestMapping({"/bills", "/export-bills"})
 @CrossOrigin(origins = "*")
 public class ExportBillController {
 
     private static final Logger logger = LoggerFactory.getLogger(ExportBillController.class);
 
     private final ExportBillService billService;
+    private final ExportBillDocumentService documentService;
     private final UserRepository userRepository;
     private final TradeSecurityService tradeSecurityService;
 
     public ExportBillController(
             ExportBillService billService,
+            ExportBillDocumentService documentService,
             UserRepository userRepository,
             TradeSecurityService tradeSecurityService) {
         this.billService = billService;
+        this.documentService = documentService;
         this.userRepository = userRepository;
         this.tradeSecurityService = tradeSecurityService;
     }
@@ -74,8 +79,15 @@ public class ExportBillController {
         return ResponseEntity.ok(ApiResponse.success("Export Bills fetched", bills));
     }
 
+    @GetMapping("/{id}")
+    public ResponseEntity<ApiResponse<ExportBill>> getBillById(@PathVariable Long id, Principal principal) {
+        logger.debug("GetBillById billId={} requested by username='{}'", id, principal.getName());
+        ExportBill bill = billService.getBillById(id);
+        return ResponseEntity.ok(ApiResponse.success("Export Bill fetched", bill));
+    }
+
     @PostMapping
-    @PreAuthorize("hasAnyRole('CLIENT','OPERATIONS','RELATIONSHIP_MANAGER')")
+    @PreAuthorize("hasAnyRole('CLIENT','OPERATIONS','RELATIONSHIP_MANAGER', 'ADMIN')")
     public ResponseEntity<ApiResponse<ExportBill>> createBill(
             @RequestBody ExportBill bill,
             @RequestParam Long clientId,
@@ -87,8 +99,45 @@ public class ExportBillController {
         return ResponseEntity.ok(ApiResponse.success("Export Bill initiated successfully", created));
     }
 
+    // ─── Documents Upload & List APIs ───────────────────────────────────────
+    @PostMapping("/{id}/documents")
+    @PreAuthorize("hasAnyRole('CLIENT', 'OPERATIONS', 'ADMIN')")
+    public ResponseEntity<ApiResponse<ExportBillDocument>> uploadDocument(
+            @PathVariable Long id,
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "documentType", required = false, defaultValue = "Export Supporting Document") String documentType,
+            Principal principal) {
+        logger.info("Upload document request for exportBillId={}, file='{}', by user='{}'", id, file.getOriginalFilename(), principal.getName());
+        ExportBillDocument uploaded = documentService.uploadDocument(id, file, documentType, principal.getName());
+        return ResponseEntity.ok(ApiResponse.success("Document uploaded successfully", uploaded));
+    }
+
+    @GetMapping("/{id}/documents")
+    public ResponseEntity<ApiResponse<List<ExportBillDocument>>> getDocumentsForBill(@PathVariable Long id, Principal principal) {
+        logger.debug("Get documents requested for exportBillId={} by user='{}'", id, principal.getName());
+        List<ExportBillDocument> docs = documentService.getDocumentsByBillId(id);
+        return ResponseEntity.ok(ApiResponse.success("Documents fetched successfully", docs));
+    }
+
+    // ─── Workflow Status APIs ────────────────────────────────────────────────
+    @PutMapping("/{id}/issue-collection")
+    @PreAuthorize("hasAnyRole('OPERATIONS', 'TRADE_OFFICER', 'ADMIN')")
+    public ResponseEntity<ApiResponse<ExportBill>> issueCollection(@PathVariable Long id, Principal principal) {
+        logger.info("Issue collection for exportBillId={} by user='{}'", id, principal.getName());
+        ExportBill updated = billService.issueCollection(id, principal.getName());
+        return ResponseEntity.ok(ApiResponse.success("Document Collection issued", updated));
+    }
+
+    @PutMapping("/{id}/send-to-bank")
+    @PreAuthorize("hasAnyRole('OPERATIONS', 'TRADE_OFFICER', 'ADMIN')")
+    public ResponseEntity<ApiResponse<ExportBill>> sendToBank(@PathVariable Long id, Principal principal) {
+        logger.info("Send to Bank for exportBillId={} by user='{}'", id, principal.getName());
+        ExportBill updated = billService.sendToBank(id, principal.getName());
+        return ResponseEntity.ok(ApiResponse.success("Document Collection sent to bank", updated));
+    }
+
     @PutMapping("/{id}/status")
-    @PreAuthorize("hasAnyRole('OPERATIONS', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('OPERATIONS', 'TRADE_OFFICER', 'ADMIN')")
     public ResponseEntity<ApiResponse<ExportBill>> updateBillStatus(
             @PathVariable Long id,
             @RequestBody Map<String, String> payload,
@@ -170,8 +219,8 @@ public class ExportBillController {
         return ResponseEntity.ok(ApiResponse.success("Collection Instruction registered", created));
     }
 
-    @PutMapping("/collections/{id}")
-    @PreAuthorize("hasAnyRole('OPERATIONS', 'ADMIN')")
+    @PutMapping({"/collections/{id}", "/collections/{id}/status"})
+    @PreAuthorize("hasAnyRole('OPERATIONS', 'TRADE_OFFICER', 'ADMIN')")
     public ResponseEntity<ApiResponse<CollectionInstruction>> updateCollectionStatus(
             @PathVariable Long id,
             @RequestBody Map<String, String> payload,

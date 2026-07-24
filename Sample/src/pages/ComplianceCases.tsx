@@ -137,84 +137,92 @@ export default function ComplianceCases() {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
-        {/* Compliance Cases list */}
-        <div className="glass-card rounded-3xl p-6 lg:col-span-2 space-y-4">
-          <h3 className="font-bold text-base flex items-center gap-1.5">
-            <ShieldAlert className="h-5 w-5 text-rose-500" /> Watchlist Matching Cases Queue
-          </h3>
+        {/* Left Column: Two distinct cards */}
+        <div className="lg:col-span-2 space-y-6">
+          
+          {/* Card 1: Compliance Cases Queue */}
+          <div className="glass-card rounded-3xl p-6 space-y-4">
+            <h3 className="font-bold text-base flex items-center gap-1.5 dark:text-white text-slate-900">
+              <ShieldAlert className="h-5 w-5 text-rose-500" /> Watchlist Matching Cases Queue
+            </h3>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="text-slate-400 font-bold border-b dark:border-slate-800">
-                  <th className="py-3">Case ID</th>
-                  <th>Entity Name</th>
-                  <th>Match Source</th>
-                  <th>Score</th>
-                  <th>Status</th>
-                  <th className="text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {cases.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="py-8 text-center text-slate-400 font-semibold">No pending sanctions alerts in queue.</td>
-                  </tr>
-                ) : (
-                  cases.map(item => (
-                    <tr key={item.id} className="border-b dark:border-slate-900/60 hover:bg-slate-500/5 transition-colors">
-                      <td className="py-3.5 font-bold tracking-tight text-slate-500 font-mono">CASE-00{item.id}</td>
-                      <td className="font-semibold">{item.screening?.entityName}</td>
-                      <td>{item.screening?.watchlistSource}</td>
-                      <td className={`font-black ${getScoreColor(item.screening?.matchScore)}`}>{item.screening?.matchScore}%</td>
-                      <td>
-                        <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold ${getStatusBadge(item.caseStatus)}`}>
-                          {fmtStatus(item.caseStatus)}
-                        </span>
-                      </td>
-                      <td className="text-right">
-                        <button
-                          onClick={() => setSelectedCase(item)}
-                          className="px-3 py-1 rounded-xl bg-brand-500 hover:bg-brand-600 text-white font-bold text-[10px] transition-colors"
-                        >
-                          Investigate
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Screenings list */}
-          <div className="pt-6 border-t dark:border-slate-800/80 border-slate-100 space-y-4">
-            <h3 className="font-bold text-base">Historical Screening Logs</h3>
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-[11px] border-collapse">
+              <table className="w-full min-w-[620px] text-left text-xs border-collapse">
                 <thead>
-                  <tr className="text-slate-400 font-bold border-b dark:border-slate-800">
-                    <th className="py-2.5">Screened Entity Name</th>
-                    <th>Entity Type</th>
-                    <th>Source list</th>
-                    <th>Match Score</th>
-                    <th>Result Status</th>
+                  <tr className="text-slate-600 dark:text-slate-400 font-extrabold uppercase text-[10px] tracking-wider border-b dark:border-slate-800 border-slate-200">
+                    <th className="py-3 px-4 whitespace-nowrap">Case ID</th>
+                    <th className="py-3 px-4 whitespace-nowrap">Entity Name</th>
+                    <th className="py-3 px-4 whitespace-nowrap">Match Source</th>
+                    <th className="py-3 px-4 whitespace-nowrap">Score</th>
+                    <th className="py-3 px-4 text-center whitespace-nowrap">Status</th>
+                    <th className="py-3 px-4 text-center whitespace-nowrap">Action</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody className="divide-y dark:divide-slate-800/60 divide-slate-100">
+                  {cases.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-8 px-4 text-center text-slate-400 font-semibold">No pending sanctions alerts in queue.</td>
+                    </tr>
+                  ) : (
+                    cases.map(item => (
+                      <tr key={item.id} className="hover:bg-slate-500/5 transition-colors">
+                        <td className="py-3.5 px-4 font-bold tracking-tight text-slate-600 dark:text-slate-400 font-mono whitespace-nowrap">CASE-00{item.id}</td>
+                        <td className="py-3.5 px-4 font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap">{item.screening?.entityName}</td>
+                        <td className="py-3.5 px-4 font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap">{item.screening?.watchlistSource}</td>
+                        <td className={`py-3.5 px-4 font-black whitespace-nowrap ${getScoreColor(item.screening?.matchScore)}`}>{item.screening?.matchScore}%</td>
+                        <td className="py-3.5 px-4 text-center whitespace-nowrap">
+                          <span className={`px-2.5 py-0.5 rounded-full text-[9px] font-bold whitespace-nowrap ${getStatusBadge(item.caseStatus)}`}>
+                            {fmtStatus(item.caseStatus)}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-4 text-center whitespace-nowrap">
+                          <button
+                            onClick={() => setSelectedCase(item)}
+                            className="px-3.5 py-1.5 rounded-xl bg-brand-500/10 hover:bg-brand-500/20 text-brand-600 dark:text-brand-300 border border-brand-500/25 font-extrabold text-[11px] transition-all shadow-xs whitespace-nowrap inline-flex items-center justify-center gap-1.5"
+                          >
+                            <ShieldAlert className="h-3.5 w-3.5" /> Investigate
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Card 2: Historical Screening Logs */}
+          <div className="glass-card rounded-3xl p-6 space-y-4">
+            <div className="flex items-center justify-between border-b dark:border-slate-800 border-slate-200 pb-3">
+              <h3 className="font-bold text-base dark:text-white text-slate-900">Historical Screening Logs</h3>
+              <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">System Sanctions Audit Feed</span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[620px] text-left text-xs border-collapse">
+                <thead>
+                  <tr className="text-slate-600 dark:text-slate-400 font-extrabold uppercase text-[10px] tracking-wider border-b dark:border-slate-800 border-slate-200">
+                    <th className="py-3 px-4 whitespace-nowrap">Screened Entity Name</th>
+                    <th className="py-3 px-4 whitespace-nowrap">Entity Type</th>
+                    <th className="py-3 px-4 whitespace-nowrap">Watchlist Source</th>
+                    <th className="py-3 px-4 text-center whitespace-nowrap">Match Score</th>
+                    <th className="py-3 px-4 text-center whitespace-nowrap">Result Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y dark:divide-slate-800/60 divide-slate-100">
                   {screenings.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="py-6 text-center text-slate-400 font-semibold">No screening logs recorded.</td>
+                      <td colSpan={5} className="py-6 px-4 text-center text-slate-400 font-semibold">No screening logs recorded.</td>
                     </tr>
                   ) : (
                     screenings.map(scr => (
-                      <tr key={scr.id} className="border-b dark:border-slate-900/60 text-slate-500">
-                        <td className="py-2 font-bold text-slate-700 dark:text-slate-300">{scr.entityName}</td>
-                        <td>{scr.entityType}</td>
-                        <td>{scr.watchlistSource}</td>
-                        <td className={`font-black ${getScoreColor(scr.matchScore)}`}>{scr.matchScore}%</td>
-                        <td>
-                          <span className={`px-2 py-0.5 rounded-md text-[9px] font-bold ${scr.status === 'CLEARED' ? 'bg-emerald-500/10 text-emerald-500' : scr.status === 'FLAGGED' ? 'bg-rose-500/10 text-rose-500' : 'bg-amber-500/10 text-amber-500'}`}>
+                      <tr key={scr.id} className="hover:bg-slate-500/5 transition-colors">
+                        <td className="py-3 px-4 font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap">{scr.entityName}</td>
+                        <td className="py-3 px-4 font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap">{scr.entityType}</td>
+                        <td className="py-3 px-4 font-medium text-slate-600 dark:text-slate-400 whitespace-nowrap">{scr.watchlistSource}</td>
+                        <td className={`py-3 px-4 font-black text-center whitespace-nowrap ${getScoreColor(scr.matchScore)}`}>{scr.matchScore}%</td>
+                        <td className="py-3 px-4 text-center whitespace-nowrap">
+                          <span className={`px-2.5 py-0.5 rounded-full text-[9px] font-bold border ${scr.status === 'CLEARED' ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20' : scr.status === 'FLAGGED' ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20' : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'}`}>
                             {scr.status}
                           </span>
                         </td>
@@ -226,8 +234,8 @@ export default function ComplianceCases() {
             </div>
 
             {/* Pagination controls — 10 records per page */}
-            <div className="flex items-center justify-between pt-3 text-[11px]">
-              <span className="text-slate-400 font-semibold">
+            <div className="flex items-center justify-between pt-3 text-xs border-t dark:border-slate-800/80 border-slate-100">
+              <span className="text-slate-500 dark:text-slate-400 font-semibold">
                 {screenTotalElements === 0
                   ? 'No records'
                   : `Showing ${screenPage * SCREENINGS_PAGE_SIZE + 1}–${Math.min((screenPage + 1) * SCREENINGS_PAGE_SIZE, screenTotalElements)} of ${screenTotalElements}`}
@@ -241,7 +249,7 @@ export default function ComplianceCases() {
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </button>
-                <span className="font-bold text-slate-500">
+                <span className="font-bold text-slate-700 dark:text-slate-300">
                   Page {screenTotalPages === 0 ? 0 : screenPage + 1} of {screenTotalPages}
                 </span>
                 <button
@@ -255,6 +263,7 @@ export default function ComplianceCases() {
               </div>
             </div>
           </div>
+
         </div>
 
         {/* INVESTIGATION WORKBENCH */}

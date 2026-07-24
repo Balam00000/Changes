@@ -324,7 +324,7 @@ export default function CorporateManagement() {
           {canWrite && (
             <button
               onClick={openCreateClient}
-              className="px-4 py-2.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-white font-bold text-xs transition-all flex items-center gap-1.5"
+              className="px-4 py-2.5 rounded-xl bg-brand-500/10 hover:bg-brand-500/20 text-brand-600 dark:text-brand-300 border border-brand-500/25 font-extrabold text-xs transition-all shadow-xs flex items-center gap-1.5"
             >
               <Plus className="h-4 w-4" /> Add Corporate Client
             </button>
@@ -432,7 +432,7 @@ export default function CorporateManagement() {
                           {canWrite && (
                             <button
                               onClick={() => openCreateFacility(c)}
-                              className="px-2.5 py-1.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-white font-bold text-[10px] transition-colors flex items-center gap-1"
+                              className="px-2.5 py-1.5 rounded-xl bg-brand-500/10 hover:bg-brand-500/20 text-brand-600 dark:text-brand-300 border border-brand-500/25 font-extrabold text-[10px] transition-all shadow-xs flex items-center gap-1"
                             >
                               <Plus className="h-3.5 w-3.5" /> Configure Facility
                             </button>

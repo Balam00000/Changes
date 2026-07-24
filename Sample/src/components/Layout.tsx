@@ -84,7 +84,7 @@ export default function Layout({ children }: LayoutProps) {
 
       {/* Mobile Backdrop Overlay */}
       {sidebarOpen && (
-        <div 
+        <div
           className="fixed inset-0 z-30 bg-slate-900/50 backdrop-blur-sm lg:hidden"
           onClick={() => setSidebarOpen(false)}
         />
@@ -131,12 +131,12 @@ export default function Layout({ children }: LayoutProps) {
               <Link
                 key={item.name}
                 to={item.path}
-                className={`flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium transition-all duration-200 ${isActive
-                  ? 'bg-brand-500 text-white shadow-lg shadow-brand-500/25 dark:shadow-brand-500/10'
-                  : 'dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-white text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                className={`flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold transition-all duration-200 ${isActive
+                  ? 'bg-brand-500/10 text-brand-600 dark:text-brand-300 border border-brand-500/20 shadow-sm'
+                  : 'dark:text-slate-400 dark:hover:bg-slate-800/50 dark:hover:text-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 font-medium'
                   }`}
               >
-                <Icon className="h-5 w-5" />
+                <Icon className={`h-5 w-5 ${isActive ? 'text-brand-500 dark:text-brand-400' : ''}`} />
                 {item.name}
               </Link>
             );

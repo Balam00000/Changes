@@ -231,9 +231,9 @@ export default function Dashboard() {
   }
 
   const instrumentDistribution = [
-    { name: 'Letters of Credit', value: stats?.lcExposure || 14500000, color: '#4a6be9' },
-    { name: 'Bank Guarantees', value: stats?.bgExposure || 1500000, color: '#10b981' },
-    { name: 'Export Bills', value: stats?.billExposure || 2200000, color: '#f59e0b' },
+    { name: 'Letters of Credit', value: stats?.lcExposure || 14500000, color: '#6366f1' },
+    { name: 'Bank Guarantees', value: stats?.bgExposure || 1500000, color: '#0d9488' },
+    { name: 'Export Bills', value: stats?.billExposure || 2200000, color: '#9333ea' },
   ];
 
   const formatCurrency = (val: number) => {
@@ -702,19 +702,19 @@ export default function Dashboard() {
           {/* Instrument Distribution Chart */}
           <div className="glass-card p-6 rounded-3xl space-y-4">
             <div>
-              <h4 className="font-bold text-lg">Instrument Exposure Breakdown</h4>
-              <p className="text-xs text-slate-400">Percentage distribution of active instruments</p>
+              <h4 className="font-extrabold text-lg dark:text-white text-slate-900">Instrument Exposure Breakdown</h4>
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Percentage distribution of active instruments</p>
             </div>
-            <div className="h-56 relative flex items-center justify-center">
+            <div className="h-60 relative flex items-center justify-center">
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
                     data={instrumentDistribution}
                     cx="50%"
                     cy="50%"
-                    innerRadius={55}
-                    outerRadius={80}
-                    paddingAngle={3}
+                    innerRadius={70}
+                    outerRadius={95}
+                    paddingAngle={4}
                     dataKey="value"
                   >
                     {instrumentDistribution.map((entry, index) => (
@@ -724,20 +724,20 @@ export default function Dashboard() {
                   <Tooltip formatter={(value: any) => formatCurrency(value)} />
                 </PieChart>
               </ResponsiveContainer>
-              <div className="absolute flex flex-col items-center justify-center text-center">
-                <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-widest">Active Exposure</span>
-                <span className="text-lg font-black tracking-tight mt-0.5">{formatCurrency(stats?.totalExposure)}</span>
+              <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
+                <span className="text-[9px] font-extrabold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Active Exposure</span>
+                <span className="text-base font-black tracking-tight text-slate-900 dark:text-white mt-0.5">{formatCurrency(stats?.totalExposure)}</span>
               </div>
             </div>
 
-            <div className="space-y-2 text-[11px]">
+            <div className="space-y-2 text-xs">
               {instrumentDistribution.map(item => (
-                <div key={item.name} className="flex justify-between items-center font-bold">
-                  <div className="flex items-center gap-1.5">
+                <div key={item.name} className="flex justify-between items-center p-2 rounded-xl dark:bg-slate-950/40 bg-slate-50 border dark:border-slate-900 border-slate-200">
+                  <div className="flex items-center gap-2 font-bold text-slate-800 dark:text-slate-200">
                     <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: item.color }}></span>
-                    <span className="text-slate-400 font-semibold">{item.name}</span>
+                    <span>{item.name}</span>
                   </div>
-                  <span>{formatCurrency(item.value)}</span>
+                  <span className="font-extrabold font-mono text-slate-900 dark:text-slate-100">{formatCurrency(item.value)}</span>
                 </div>
               ))}
             </div>

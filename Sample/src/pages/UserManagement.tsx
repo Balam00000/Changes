@@ -203,48 +203,48 @@ export default function UserManagement() {
         <h3 className="font-bold text-base flex items-center gap-1.5">User Accounts Ledger</h3>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
+          <table className="w-full min-w-[700px] text-left text-xs border-collapse">
             <thead>
-              <tr className="text-slate-400 font-bold border-b dark:border-slate-800">
-                <th className="py-3">Username</th>
-                <th>Full Name</th>
-                <th>Role</th>
-                <th>Corporate Tenant</th>
-                <th>Status</th>
-                <th className="text-right">Actions</th>
+              <tr className="text-slate-600 dark:text-slate-400 font-extrabold uppercase text-[10px] tracking-wider border-b dark:border-slate-800 border-slate-200">
+                <th className="py-3 px-4 whitespace-nowrap">Username</th>
+                <th className="py-3 px-4 whitespace-nowrap">Full Name &amp; Email</th>
+                <th className="py-3 px-4 whitespace-nowrap">System Role</th>
+                <th className="py-3 px-4 whitespace-nowrap">Corporate Tenant</th>
+                <th className="py-3 px-4 text-center whitespace-nowrap">Status</th>
+                <th className="py-3 px-4 text-center whitespace-nowrap">Actions</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="divide-y dark:divide-slate-800/60 divide-slate-100">
               {filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-slate-400 font-semibold">No registered users found matching the filter credentials.</td>
+                  <td colSpan={6} className="py-8 px-4 text-center text-slate-400 font-semibold">No registered users found matching the filter credentials.</td>
                 </tr>
               ) : (
                 filteredUsers.map(u => (
-                  <tr key={u.id} className="border-b dark:border-slate-900/60 hover:bg-slate-500/5 transition-colors">
-                    <td className="py-4 font-bold tracking-tight text-brand-500 dark:text-brand-400 flex items-center gap-2">
-                      <User2 className="h-4 w-4" /> {u.username}
+                  <tr key={u.id} className="hover:bg-slate-500/5 transition-colors">
+                    <td className="py-3.5 px-4 font-bold tracking-tight text-brand-500 dark:text-brand-400 whitespace-nowrap flex items-center gap-2">
+                      <User2 className="h-4 w-4 flex-shrink-0" /> {u.username}
                     </td>
-                    <td className="font-semibold text-slate-700 dark:text-slate-200">
+                    <td className="py-3.5 px-4 font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap">
                       <div>{u.fullName}</div>
                       <div className="text-[10px] text-slate-400 font-normal mt-0.5">{u.email}</div>
                     </td>
-                    <td className="font-semibold text-[11px] uppercase tracking-wider">{u.role.replace('_', ' ')}</td>
-                    <td className="text-slate-400 font-medium">
+                    <td className="py-3.5 px-4 font-semibold text-[11px] uppercase tracking-wider whitespace-nowrap">{u.role.replace('_', ' ')}</td>
+                    <td className="py-3.5 px-4 text-slate-400 font-medium whitespace-nowrap">
                       {u.corporateClient ? (
                         <span className="flex items-center gap-1">
-                          <Building className="h-3.5 w-3.5 text-brand-500" /> {u.corporateClient.companyName}
+                          <Building className="h-3.5 w-3.5 text-brand-500 flex-shrink-0" /> {u.corporateClient.companyName}
                         </span>
                       ) : (
                         <span className="text-[10px] uppercase font-bold text-slate-500 tracking-wider">Internal Bank Employee</span>
                       )}
                     </td>
-                    <td>
-                      <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold ${getStatusBadge(u.status)}`}>
+                    <td className="py-3.5 px-4 text-center whitespace-nowrap">
+                      <span className={`px-2.5 py-0.5 rounded-full text-[9px] font-bold whitespace-nowrap ${getStatusBadge(u.status)}`}>
                         {u.status}
                       </span>
                     </td>
-                    <td className="text-right space-x-1">
+                    <td className="py-3.5 px-4 text-center whitespace-nowrap space-x-1">
                       {u.status === 'PENDING' && (
                         <button
                           onClick={() => handleQuickStatus(u, 'ACTIVE')}

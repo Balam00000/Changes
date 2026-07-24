@@ -8,6 +8,7 @@ import {
   BankGuarantee,
   BGClaim,
   ExportBill,
+  ExportBillDocument,
   CollectionInstruction,
   CorporateClient,
   CreditFacility,
@@ -70,12 +71,44 @@ export const exportBillApi = {
   create:       (data: any, params?: { clientId: number }) => api.post<ApiResponse<ExportBill>>('/bills', data, { params }),
   updateStatus: (id: number, d: { status: string; trackingStatus?: string }) => api.put<ApiResponse<ExportBill>>(`/bills/${id}/status`, d),
   submit:       (id: number)     => api.put<ApiResponse<ExportBill>>(`/bills/${id}/submit`),
-  
-  // Custom helper collections under export bills API controller
+
+  // Documents & Workflow APIs
+  getDocuments:    (id: number)     => api.get<ApiResponse<ExportBillDocument[]>>(`/export-bills/${id}/documents`),
+  uploadDocument:  (id: number, formData: FormData) => api.post<ApiResponse<ExportBillDocument>>(`/export-bills/${id}/documents`, formData, { headers: { 'Content-Type': 'multipart/form-data' } }),
+  issueCollection: (id: number)     => api.put<ApiResponse<ExportBill>>(`/export-bills/${id}/issue-collection`),
+  sendToBank:      (id: number)     => api.put<ApiResponse<ExportBill>>(`/export-bills/${id}/send-to-bank`),
+
+  // Collection Instructions
   getAllCollections:       () => api.get<ApiResponse<CollectionInstruction[]>>('/bills/collections'),
   getCollectionsByClientId: (clientId: number) => api.get<ApiResponse<CollectionInstruction[]>>(`/bills/collections/client/${clientId}`),
   createCollection:        (data: any, params?: { clientId: number }) => api.post<ApiResponse<CollectionInstruction>>('/bills/collections', data, { params }),
-  updateCollectionStatus:  (id: number, d: { status: string }) => api.put<ApiResponse<CollectionInstruction>>(`/bills/collections/${id}`, d),
+  updateCollectionStatus:  (id: number, d: { status: string }) => api.put<ApiResponse<CollectionInstruction>>(`/collections/${id}/status`, d),
+};
+
+/* ── Document Management APIs — /documents ────────────────────────────────────── */
+export const documentApi = {
+  getAll: () => api.get<ApiResponse<ExportBillDocument[]>>('/documents'),
+  getViewUrl: (id: number) => {
+    const token = localStorage.getItem('tv_token');
+    return `/api/v1/documents/${id}/view` + (token ? `?token=${encodeURIComponent(token)}` : '');
+  },
+  getDownloadUrl: (id: number) => {
+    const token = localStorage.getItem('tv_token');
+    return `/api/v1/documents/${id}/download` + (token ? `?token=${encodeURIComponent(token)}` : '');
+  },
+  downloadBlob: async (id: number, fileName: string) => {
+    const response = await api.get(`/documents/${id}/download`, { responseType: 'blob' });
+    const contentType = (response.headers['content-type'] as string) || 'application/octet-stream';
+    const url = window.URL.createObjectURL(new Blob([response.data], { type: contentType }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', fileName || 'document');
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.URL.revokeObjectURL(url);
+  },
+  review: (id: number, data: any) => api.put<ApiResponse<ExportBillDocument>>(`/documents/${id}/review`, data),
 };
 
 /* ── Corporate Client APIs — /corporates ────────────────────────────────────── */

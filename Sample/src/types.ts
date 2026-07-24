@@ -1,4 +1,4 @@
-export type Role = 'CLIENT' | 'OPERATIONS' | 'RELATIONSHIP_MANAGER' | 'TREASURY' | 'COMPLIANCE' | 'ADMIN';
+export type Role = 'CLIENT' | 'OPERATIONS' | 'RELATIONSHIP_MANAGER' | 'TREASURY' | 'COMPLIANCE' | 'ADMIN' | 'TRADE_OFFICER';
 
 export type UserStatus = 'ACTIVE' | 'PENDING' | 'LOCKED' | 'INACTIVE' | 'SUSPENDED';
 
@@ -184,9 +184,28 @@ export interface BGClaim {
   createdAt: string;
 }
 
-export type ExportBillStatus = 'INITIATED' | 'DOCUMENTS_PREPARED' | 'DOCUMENTS_SENT' | 'ACCEPTED' | 'PAID' | 'REJECTED' | 'COMPLIANCE_HOLD';
+export type ExportBillStatus =
+  | 'INITIATED'
+  | 'LODGED'
+  | 'Lodged'
+  | 'DOCUMENTS_PREPARED'
+  | 'DOCUMENTS_SENT'
+  | 'SENT_FOR_COLLECTION'
+  | 'SentForCollection'
+  | 'ACCEPTED'
+  | 'Accepted'
+  | 'PAID'
+  | 'Paid'
+  | 'PARTIALLY_PAID'
+  | 'OVERDUE'
+  | 'DISHONOURED'
+  | 'Dishonoured'
+  | 'RETURNED'
+  | 'Returned'
+  | 'REJECTED'
+  | 'COMPLIANCE_HOLD';
 
-export type ExportBillType = 'SIGHT' | 'USANCE';
+export type ExportBillType = 'SIGHT' | 'USANCE' | 'DocumentaryCollection';
 
 export interface ExportBill {
   id: number;
@@ -207,19 +226,53 @@ export interface ExportBill {
   createdAt: string;
 }
 
-export type CollectionInstructionStatus =
+export type DocumentReviewStatus = 'PENDING' | 'UNDER_REVIEW' | 'REVIEWED' | 'CLARIFICATION_REQUIRED';
+
+export interface ExportBillDocument {
+  id: number;
+  exportBill?: ExportBill;
+  fileName: string;
+  documentType: string;
+  uploadedBy: string;
+  uploadedDate: string;
+  fileSize: number;
+  filePath: string;
+  reviewStatus: DocumentReviewStatus;
+  invoiceVerified: boolean;
+  packingListVerified: boolean;
+  billOfLadingVerified: boolean;
+  amountVerified: boolean;
+  beneficiaryVerified: boolean;
+  signatureVerified: boolean;
+  remarks?: string;
+  collectionStatus?: string;
+}
+
+export interface DocumentReviewPayload {
+  reviewStatus?: DocumentReviewStatus;
+  invoiceVerified?: boolean;
+  packingListVerified?: boolean;
+  billOfLadingVerified?: boolean;
+  amountVerified?: boolean;
+  beneficiaryVerified?: boolean;
+  signatureVerified?: boolean;
+  remarks?: string;
+}
+
+export type CollectionStatus =
+  | 'SENT'
+  | 'Sent'
+  | 'ACKNOWLEDGED_BY_BANK'
+  | 'AcknowledgedByBank'
+  | 'SETTLED'
+  | 'Settled'
+  | 'DISPUTED'
+  | 'Disputed'
   | 'PENDING'
   | 'PROCESSING'
-  | 'COLLECTED'
-  | 'RETURNED'
-  | 'SENT'
-  | 'ACKNOWLEDGED_BY_BANK'
-  | 'SETTLED'
-  | 'DISPUTED'
-  | 'Sent'
-  | 'AcknowledgedByBank'
-  | 'Settled'
-  | 'Disputed';
+  | 'RETURNED';
+
+export type CollectionInstructionStatus = CollectionStatus;
 
 export type CollectionInstructionType = 'DP' | 'DA';
 

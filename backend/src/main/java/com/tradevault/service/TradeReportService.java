@@ -8,6 +8,7 @@ public interface TradeReportService {
     List<TradeReport> getAllReports();
     List<TradeReport> getReportsByScope(ReportScope scope);
     TradeReport generateReport(ReportScope scope);
+    TradeReport generateReport(ReportScope scope, Long clientId);
 
     /** Fetch a single report by its id. */
     TradeReport getReportById(Long id);

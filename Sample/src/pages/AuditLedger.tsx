@@ -177,7 +177,7 @@ export default function AuditLedger() {
           <div className="flex gap-2">
             <button
               onClick={applyFilters}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-500 hover:bg-brand-600 text-white font-bold text-xs transition-colors"
+              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-500/10 hover:bg-brand-500/20 text-brand-600 dark:text-brand-300 border border-brand-500/25 font-extrabold text-xs transition-all shadow-xs"
             >
               <Filter className="h-3.5 w-3.5" /> Apply Filters
             </button>

@@ -377,7 +377,7 @@ export default function LCManagement() {
           {isClient && corporateClientId && facilities.length > 0 && (
             <button 
               onClick={() => { resetCreateForm(); setShowCreateModal(true); }}
-              className="px-4 py-2.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-white font-bold text-xs transition-all flex items-center gap-2"
+              className="px-4 py-2.5 rounded-xl bg-brand-500/10 hover:bg-brand-500/20 text-brand-600 dark:text-brand-300 border border-brand-500/25 font-extrabold text-xs transition-all shadow-xs flex items-center gap-2"
             >
               <Plus className="h-4 w-4" /> Apply for Letter of Credit
             </button>

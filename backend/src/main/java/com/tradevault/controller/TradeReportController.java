@@ -91,11 +91,13 @@ public class TradeReportController {
     }
 
     @PostMapping("/generate")
-    public ResponseEntity<ApiResponse<TradeReport>> generateReport(@RequestParam String scope) {
-        logger.info("Request received to generate a new trade report for scope: {}", scope);
+    public ResponseEntity<ApiResponse<TradeReport>> generateReport(
+            @RequestParam String scope,
+            @RequestParam(required = false) Long clientId) {
+        logger.info("Request received to generate a new trade report for scope: {}, clientId: {}", scope, clientId);
         try {
             ReportScope reportScope = ReportScope.valueOf(scope.toUpperCase());
-            TradeReport report = tradeReportService.generateReport(reportScope);
+            TradeReport report = tradeReportService.generateReport(reportScope, clientId);
             return ResponseEntity.ok(ApiResponse.success("Report generated successfully", report));
         } catch (IllegalArgumentException e) {
             logger.warn("Failed to generate report: invalid scope={}", scope);

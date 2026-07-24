@@ -1,33 +1,49 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
+  html {
+    font-family: 'Inter', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
   body {
-    @apply bg-slate-50 text-slate-900 font-sans transition-colors duration-300 antialiased overflow-x-hidden;
+    @apply bg-slate-50 text-slate-900 transition-colors duration-300 antialiased overflow-x-hidden;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   }
 
   body.dark {
     @apply bg-slate-950 text-slate-100;
   }
+
+  * {
+    box-sizing: border-box;
+  }
 }
 
-/* Custom Scrollbar */
+/* ═══════════════════════════════════════════════
+   CUSTOM SCROLLBAR
+═══════════════════════════════════════════════ */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 
 ::-webkit-scrollbar-track {
-  @apply bg-transparent;
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  @apply bg-slate-300 rounded-full transition-colors duration-200;
+  @apply bg-slate-300 rounded-full;
+  transition: background 0.2s;
 }
 
 .dark ::-webkit-scrollbar-thumb {
-  @apply bg-slate-800;
+  @apply bg-slate-700;
 }
 
 ::-webkit-scrollbar-thumb:hover {
@@ -35,10 +51,32 @@
 }
 
 .dark ::-webkit-scrollbar-thumb:hover {
-  @apply bg-slate-700;
+  @apply bg-slate-600;
 }
 
-/* Premium Glassmorphism styling */
+/* ═══════════════════════════════════════════════
+   ENTERPRISE GLASS CARD SYSTEM
+   (used via .glass-card throughout all pages)
+═══════════════════════════════════════════════ */
+.glass-card {
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(226, 232, 240, 0.8);
+  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.04),
+              0 4px 16px 0 rgba(0, 0, 0, 0.04);
+}
+
+.dark .glass-card {
+  background: rgba(11, 19, 41, 0.70);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.3),
+              0 4px 24px 0 rgba(0, 0, 0, 0.2);
+}
+
+/* Light variants */
 .glass-card-light {
   background: rgba(255, 255, 255, 0.7);
   backdrop-filter: blur(16px);
@@ -69,19 +107,76 @@
   border: 1px solid rgba(255, 255, 255, 0.03);
 }
 
-/* Animation utilities */
+/* ═══════════════════════════════════════════════
+   PAGE SECTION SEPARATOR
+═══════════════════════════════════════════════ */
+.section-divider {
+  @apply border-b dark:border-slate-800 border-slate-200 pb-4 mb-2;
+}
+
+/* ═══════════════════════════════════════════════
+   ENTERPRISE TABLE STYLES
+═══════════════════════════════════════════════ */
+.table-container {
+  @apply overflow-x-auto w-full relative;
+}
+
+.enterprise-table {
+  @apply w-full text-left text-sm;
+}
+
+.enterprise-table thead tr {
+  @apply border-b dark:border-slate-800 border-slate-200;
+}
+
+.enterprise-table thead th {
+  @apply py-3 px-4 text-[11px] font-extrabold uppercase tracking-wider
+         text-slate-500 dark:text-slate-400 whitespace-nowrap;
+}
+
+.enterprise-table tbody tr {
+  @apply border-b dark:border-slate-800/50 border-slate-100
+         hover:bg-slate-50/80 dark:hover:bg-slate-800/20
+         transition-colors duration-150;
+}
+
+.enterprise-table tbody td {
+  @apply py-3.5 px-4 text-sm text-slate-800 dark:text-slate-200;
+}
+
+/* ═══════════════════════════════════════════════
+   STATUS BADGE UTILITIES
+═══════════════════════════════════════════════ */
+.badge {
+  @apply inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider;
+}
+
+.badge-success {
+  @apply bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20;
+}
+
+.badge-warning {
+  @apply bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20;
+}
+
+.badge-danger {
+  @apply bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20;
+}
+
+.badge-info {
+  @apply bg-brand-500/10 text-brand-600 dark:text-brand-400 border border-brand-500/20;
+}
+
+.badge-neutral {
+  @apply bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-300 dark:border-slate-700;
+}
+
+/* ═══════════════════════════════════════════════
+   ANIMATION UTILITIES
+═══════════════════════════════════════════════ */
 @keyframes pulseGlow {
-
-  0%,
-  100% {
-    opacity: 0.15;
-    transform: scale(1);
-  }
-
-  50% {
-    opacity: 0.25;
-    transform: scale(1.05);
-  }
+  0%, 100% { opacity: 0.10; transform: scale(1); }
+  50%       { opacity: 0.20; transform: scale(1.05); }
 }
 
 .glow-bg {
@@ -95,26 +190,21 @@
   z-index: 0;
 }
 
-/* Timeline Custom line indicator */
+/* ═══════════════════════════════════════════════
+   TIMELINE STYLES
+═══════════════════════════════════════════════ */
 .timeline-line {
   position: absolute;
   top: 0;
   bottom: 0;
   left: 15px;
   width: 2px;
-  @apply bg-slate-200;
+  @apply bg-slate-200 dark:bg-slate-800;
 }
 
-.dark .timeline-line {
-  @apply bg-slate-800;
-}
-
-/* Responsive Table scroll hint */
-.table-container {
-  @apply overflow-x-auto w-full relative;
-}
-
-/* Maker Checker Custom animation badges */
+/* ═══════════════════════════════════════════════
+   BADGE PULSE ANIMATION
+═══════════════════════════════════════════════ */
 .badge-pulse {
   position: relative;
 }
@@ -122,10 +212,38 @@
 .badge-pulse::after {
   content: '';
   position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  inset: 0;
   border-radius: 9999px;
   @apply bg-current opacity-20 scale-110 animate-ping;
 }
+
+/* ═══════════════════════════════════════════════
+   FORM CONTROLS
+═══════════════════════════════════════════════ */
+.form-input {
+  @apply w-full px-4 py-2.5 rounded-xl border dark:border-slate-700 border-slate-200
+         dark:bg-slate-900 bg-white text-sm font-medium
+         text-slate-900 dark:text-slate-100
+         placeholder:text-slate-400
+         focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500
+         transition-colors duration-150;
+}
+
+.form-label {
+  @apply block text-xs font-bold text-slate-600 dark:text-slate-400 mb-1.5 uppercase tracking-wider;
+}
+
+/* ═══════════════════════════════════════════════
+   CARD SECTION HEADER
+═══════════════════════════════════════════════ */
+.card-header {
+  @apply flex items-center justify-between border-b dark:border-slate-800 border-slate-200 pb-4 mb-4;
+}
+
+.card-title {
+  @apply font-extrabold text-base text-slate-900 dark:text-white tracking-tight;
+}
+
+.card-subtitle {
+  @apply text-xs font-medium text-slate-500 dark:text-slate-400 mt-0.5;
+}

@@ -553,7 +553,7 @@ export default function BillsCollections() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
         {/* Table list */}
-        <div className="glass-card rounded-3xl p-6 lg:col-span-2 space-y-4">
+        <div className={`glass-card rounded-3xl p-6 space-y-4 transition-all duration-300 ${selectedItem ? 'lg:col-span-2' : 'lg:col-span-3'}`}>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b dark:border-slate-800 pb-3">
             <h3 className="font-bold text-base uppercase tracking-wider text-slate-500">
               {activeTab === 'bills' ? 'Export Bills' : activeTab === 'collections' ? 'Collection Orders' : 'Document Collection Module'}
@@ -739,11 +739,20 @@ export default function BillsCollections() {
           </div>
         </div>
 
-        {/* Audit pipeline tracking details */}
-        <div className="glass-card rounded-3xl p-6 space-y-6">
-          <h3 className="font-bold text-base border-b dark:border-slate-800 pb-3">Remittance Tracker Pipeline</h3>
+        {/* Audit pipeline tracking details (Only rendered when an item is selected) */}
+        {selectedItem && (
+          <div className="glass-card rounded-3xl p-6 space-y-6 h-fit self-start">
+            <div className="flex items-center justify-between border-b dark:border-slate-800 pb-3">
+              <h3 className="font-bold text-base">Remittance Tracker Pipeline</h3>
+              <button 
+                onClick={() => setSelectedItem(null)} 
+                className="p-1.5 rounded-xl border dark:border-slate-800 border-slate-200 dark:hover:bg-slate-900 hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition-colors"
+                title="Close Inspector"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
 
-          {selectedItem ? (
             <div className="space-y-6">
               <div className="space-y-1">
                 <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">TRACKING KEY: {selectedItem.id}</span>
@@ -932,12 +941,8 @@ export default function BillsCollections() {
                 </div>
               )}
             </div>
-          ) : (
-            <div className="py-20 text-center text-slate-400 text-xs font-semibold">
-              Select an Export Bill or Collection instruction to track dispatch status and review documents.
-            </div>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       {/* CREATE BILL MODAL */}

@@ -409,7 +409,7 @@ export default function BGManagement() {
 
       {/* Main Table Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="glass-card rounded-3xl p-6 lg:col-span-2 overflow-hidden space-y-4">
+        <div className={`glass-card rounded-3xl p-6 overflow-hidden space-y-4 transition-all duration-300 ${selectedBg ? 'lg:col-span-2' : 'lg:col-span-3'}`}>
           <h3 className="font-bold text-base">Active Bank Guarantees</h3>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse">
@@ -456,11 +456,20 @@ export default function BGManagement() {
           </div>
         </div>
 
-        {/* Audit Inspector Panel */}
-        <div className="glass-card rounded-3xl p-6 space-y-6">
-          <h3 className="font-bold text-base border-b dark:border-slate-800 pb-3">Guarantee Audit Inspector</h3>
-          
-          {selectedBg ? (
+        {/* Audit Inspector Panel (Only rendered when a BG is selected) */}
+        {selectedBg && (
+          <div className="glass-card rounded-3xl p-6 space-y-6 h-fit self-start">
+            <div className="flex items-center justify-between border-b dark:border-slate-800 pb-3">
+              <h3 className="font-bold text-base">Guarantee Audit Inspector</h3>
+              <button 
+                onClick={() => setSelectedBg(null)} 
+                className="p-1.5 rounded-xl border dark:border-slate-800 border-slate-200 dark:hover:bg-slate-900 hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition-colors"
+                title="Close Inspector"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            
             <div className="space-y-6">
               <div className="space-y-1">
                 <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">BG SYSTEM ID: {selectedBg.id}</span>
@@ -610,13 +619,13 @@ export default function BGManagement() {
                   <div className="flex gap-2">
                     <button 
                       onClick={() => handleStatusUpdate(selectedBg.id, 'APPROVED')}
-                      className="flex-1 px-3.5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs transition-colors"
+                      className="flex-1 px-3.5 py-2.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25 font-bold text-xs transition-all shadow-xs"
                     >
                       ✓ Approve (Maker Check)
                     </button>
                     <button 
                       onClick={() => handleStatusUpdate(selectedBg.id, 'REJECTED')}
-                      className="px-3.5 py-2.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-bold text-xs transition-colors"
+                      className="px-3.5 py-2.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/25 font-bold text-xs transition-all shadow-xs"
                     >
                       Reject
                     </button>
@@ -664,12 +673,8 @@ export default function BGManagement() {
                 )}
               </div>
             </div>
-          ) : (
-            <div className="py-20 text-center text-slate-400 text-xs font-semibold">
-              Select a Guarantee item to view audit history and processing options.
-            </div>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       {/* CREATE MODAL */}

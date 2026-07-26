@@ -2,6 +2,7 @@ package com.tradevault.service;
 
 import com.tradevault.entity.*;
 import com.tradevault.entity.enums.*;
+import com.tradevault.exception.ComplianceHoldException;
 import com.tradevault.repository.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -95,7 +96,7 @@ public class ExportBillServiceTest {
         when(sanctionsScreeningRepository.findByTransactionIdAndStatus("EXP-BILL-100", SanctionsScreeningStatus.FLAGGED))
                 .thenReturn(Collections.singletonList(new SanctionsScreening()));
 
-        assertThrows(IllegalStateException.class, () -> billService.updateBillStatus(10L, ExportBillStatus.ACCEPTED, "DOCS_ACCEPTED", "testuser"));
+        assertThrows(ComplianceHoldException.class, () -> billService.updateBillStatus(10L, ExportBillStatus.ACCEPTED, "DOCS_ACCEPTED", "testuser"));
     }
 
     @Test
@@ -131,7 +132,7 @@ public class ExportBillServiceTest {
         when(sanctionsScreeningRepository.findByTransactionIdAndStatus("COL-INST-200", SanctionsScreeningStatus.FLAGGED))
                 .thenReturn(Collections.singletonList(new SanctionsScreening()));
 
-        assertThrows(IllegalStateException.class, () -> billService.updateInstructionStatus(20L, CollectionInstructionStatus.SETTLED, "testuser"));
+        assertThrows(ComplianceHoldException.class, () -> billService.updateInstructionStatus(20L, CollectionInstructionStatus.SETTLED, "testuser"));
     }
 
     @Test

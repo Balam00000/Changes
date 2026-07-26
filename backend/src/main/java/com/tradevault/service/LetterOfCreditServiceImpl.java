@@ -7,7 +7,10 @@ import com.tradevault.entity.enums.LCDrawingStatus;
 import com.tradevault.entity.enums.CreditFacilityStatus;
 import com.tradevault.entity.enums.SanctionsScreeningStatus;
 import com.tradevault.exception.BadRequestException;
+import com.tradevault.exception.ComplianceHoldException;
+import com.tradevault.exception.InvalidStatusTransitionException;
 import com.tradevault.exception.ResourceNotFoundException;
+import com.tradevault.exception.UnauthorizedAccessException;
 import com.tradevault.repository.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -67,7 +70,7 @@ public class LetterOfCreditServiceImpl implements LetterOfCreditService {
         String role = userRepository.findByUsername(username).map(User::getRole).orElse(null);
         if (!"ADMIN".equals(role) && !"OPERATIONS".equals(role)) {
             logger.warn("Activation blocked: user='{}' with role='{}' may not activate this instrument", username, role);
-            throw new org.springframework.security.access.AccessDeniedException(
+            throw new UnauthorizedAccessException(
                     "Only Admin or Trade Operations can activate. Relationship Managers can approve but not activate.");
         }
     }
@@ -217,7 +220,7 @@ public class LetterOfCreditServiceImpl implements LetterOfCreditService {
                     "Blocked status update on LC " + lc.getLcNumber()
                             + " — open compliance hold (FLAGGED screening). Resolve via Compliance module first.",
                     null);
-            throw new IllegalStateException(
+            throw new ComplianceHoldException(
                     "COMPLIANCE_HOLD: Letter of Credit '" + lc.getLcNumber()
                             + "' has an unresolved sanctions screening flag. " +
                             "A Compliance Manager must clear or block this entity before status can be advanced.");
@@ -307,7 +310,7 @@ public class LetterOfCreditServiceImpl implements LetterOfCreditService {
         if (!allowed) {
             logger.warn("Invalid LC status transition attempted: lcNumber='{}', from='{}' to='{}'",
                     lc.getLcNumber(), from, to);
-            throw new BadRequestException(
+            throw new InvalidStatusTransitionException(
                     "Invalid Letter of Credit status transition: " + from + " -> " + to);
         }
     }

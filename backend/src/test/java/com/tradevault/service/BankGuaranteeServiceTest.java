@@ -3,6 +3,7 @@ package com.tradevault.service;
 import com.tradevault.entity.*;
 import com.tradevault.entity.enums.*;
 import com.tradevault.exception.BadRequestException;
+import com.tradevault.exception.ComplianceHoldException;
 import com.tradevault.repository.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -108,16 +109,18 @@ public class BankGuaranteeServiceTest {
     @Test
     void updateStatus_complianceHold() {
         when(bgRepository.findById(10L)).thenReturn(Optional.of(bg));
+        when(userRepository.findByUsername("testuser")).thenReturn(Optional.of(new User("testuser", "pass", "email@test.com", "Test User", "ADMIN")));
         when(sanctionsScreeningRepository.findByTransactionIdAndStatus("BG-12345", SanctionsScreeningStatus.FLAGGED))
                 .thenReturn(Collections.singletonList(new SanctionsScreening()));
 
-        assertThrows(IllegalStateException.class, () -> bgService.updateStatus(10L, BankGuaranteeStatus.ACTIVE, "testuser"));
+        assertThrows(ComplianceHoldException.class, () -> bgService.updateStatus(10L, BankGuaranteeStatus.ACTIVE, "testuser"));
     }
 
     @Test
     void updateStatus_activeSuccess() {
         bg.setStatus(BankGuaranteeStatus.APPROVED); // APPROVED -> ACTIVE is the valid lifecycle transition
         when(bgRepository.findById(10L)).thenReturn(Optional.of(bg));
+        when(userRepository.findByUsername("testuser")).thenReturn(Optional.of(new User("testuser", "pass", "email@test.com", "Test User", "ADMIN")));
         when(sanctionsScreeningRepository.findByTransactionIdAndStatus("BG-12345", SanctionsScreeningStatus.FLAGGED))
                 .thenReturn(Collections.emptyList());
         when(bgRepository.save(any(BankGuarantee.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -176,7 +179,7 @@ public class BankGuaranteeServiceTest {
         BGClaim claim = bgService.fileClaim(10L, new BigDecimal("50000.00"), "Wire details", "testuser");
 
         assertNotNull(claim);
-        assertEquals(BGClaimStatus.PENDING, claim.getStatus());
+        assertEquals(BGClaimStatus.DOCUMENTS_SUBMITTED, claim.getStatus());
         assertEquals(new BigDecimal("50000.00"), claim.getAmount());
     }
 

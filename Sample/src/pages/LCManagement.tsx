@@ -453,12 +453,11 @@ export default function LCManagement() {
           <option value="USANCE">USANCE</option>
         </select>
       </div>
-
       {/* LETTERS OF CREDIT LIST GRID */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         
         {/* LCs Main Table Card */}
-        <div className="glass-card rounded-3xl p-6 lg:col-span-2 overflow-hidden space-y-4">
+        <div className={`glass-card rounded-3xl p-6 overflow-hidden space-y-4 transition-all duration-300 ${selectedLc ? 'lg:col-span-2' : 'lg:col-span-3'}`}>
           <h3 className="font-bold text-base">Active Letters of Credit</h3>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse">
@@ -505,11 +504,20 @@ export default function LCManagement() {
           </div>
         </div>
 
-        {/* DETAILS PANEL PANEL */}
-        <div className="glass-card rounded-3xl p-6 space-y-6">
-          <h3 className="font-bold text-base border-b dark:border-slate-800 pb-3">LC Transaction Audit Inspector</h3>
-          
-          {selectedLc ? (
+        {/* DETAILS INSPECTOR PANEL (Only shown when an LC is selected) */}
+        {selectedLc && (
+          <div className="glass-card rounded-3xl p-6 space-y-6 h-fit self-start">
+            <div className="flex items-center justify-between border-b dark:border-slate-800 pb-3">
+              <h3 className="font-bold text-base">LC Transaction Audit Inspector</h3>
+              <button 
+                onClick={() => setSelectedLc(null)} 
+                className="p-1.5 rounded-xl border dark:border-slate-800 border-slate-200 dark:hover:bg-slate-900 hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition-colors"
+                title="Close Inspector"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            
             <div className="space-y-6">
               {/* Tab Selector */}
               <div className="flex border-b dark:border-slate-800 border-slate-200">
@@ -612,13 +620,13 @@ export default function LCManagement() {
                         <div className="flex gap-2">
                           <button 
                             onClick={() => handleStatusUpdate(selectedLc.id, 'APPROVED')}
-                            className="flex-1 px-3.5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs transition-colors"
+                            className="flex-1 px-3.5 py-2.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25 font-bold text-xs transition-all shadow-xs"
                           >
                             ✓ Approve Application (Maker)
                           </button>
                           <button 
                             onClick={() => handleStatusUpdate(selectedLc.id, 'REJECTED')}
-                            className="px-3.5 py-2.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-bold text-xs transition-colors"
+                            className="px-3.5 py-2.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/25 font-bold text-xs transition-all shadow-xs"
                           >
                             Reject
                           </button>
@@ -819,13 +827,8 @@ export default function LCManagement() {
                 </div>
               )}
             </div>
-          ) : (
-            <div className="py-20 text-center text-slate-400 text-xs font-semibold">
-              Select a Letter of Credit item to inspect auditing records and workflow operations.
-            </div>
-          )}
-        </div>
-
+          </div>
+        )}
       </div>
 
       {/* 1. CREATE LC WIZARD MODAL */}

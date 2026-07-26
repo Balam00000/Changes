@@ -5,6 +5,7 @@ import com.tradevault.entity.ExportBill;
 import com.tradevault.entity.ExportBillDocument;
 import com.tradevault.entity.enums.DocumentReviewStatus;
 import com.tradevault.exception.BadRequestException;
+import com.tradevault.exception.FileStorageException;
 import com.tradevault.exception.ResourceNotFoundException;
 import com.tradevault.repository.ExportBillDocumentRepository;
 import com.tradevault.repository.ExportBillRepository;
@@ -104,7 +105,7 @@ public class ExportBillDocumentServiceImpl implements ExportBillDocumentService 
             return saved;
         } catch (IOException ex) {
             logger.error("Failed to store uploaded document file: {}", ex.getMessage(), ex);
-            throw new RuntimeException("Could not store file. Please try again!", ex);
+            throw new FileStorageException("Could not store file. Please try again!", ex);
         }
     }
 

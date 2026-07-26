@@ -3,7 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import api from '../api/axios';
 import toast from 'react-hot-toast';
 import {
-  ShieldAlert, RefreshCw, ShieldCheck, Ban, User, ArrowUpCircle, ChevronLeft, ChevronRight
+  ShieldAlert, RefreshCw, ShieldCheck, Ban, User, ArrowUpCircle, ChevronLeft, ChevronRight, X
 } from 'lucide-react';
 
 const SCREENINGS_PAGE_SIZE = 10;
@@ -49,53 +49,49 @@ export default function ComplianceCases() {
   };
 
   const fetchData = async () => {
+    setLoading(true);
     try {
-      setLoading(true);
-      await fetchScreenings(0);
       const casesRes = await api.get('/compliance/cases');
       setCases(casesRes.data.data || []);
+      await fetchScreenings(screenPage);
     } catch (err: any) {
       console.error(err);
-      toast.error(err.response?.data?.message || 'Failed to load compliance data');
+      toast.error(err.response?.data?.message || 'Failed to load compliance cases');
     } finally {
       setLoading(false);
     }
+  };
+
+  const goToScreeningPage = (newPage: number) => {
+    if (newPage < 0 || (screenTotalPages > 0 && newPage >= screenTotalPages)) return;
+    fetchScreenings(newPage);
   };
 
   useEffect(() => {
     fetchData();
   }, []);
 
-  const goToScreeningPage = (page: number) => {
-    if (page < 0 || (screenTotalPages > 0 && page >= screenTotalPages)) return;
-    fetchScreenings(page);
-  };
-
-  // decision: RESOLVED_CLEARED | RESOLVED_BLOCKED | ESCALATED
-  const handleResolveCase = async (caseId: number, decision: string) => {
-    if (!canAct) {
-      toast.error('You do not have permission to resolve compliance cases.');
-      return;
-    }
+  const handleResolveCase = async (caseId: number, actionStatus: string) => {
     if (!resolution.notes.trim()) {
-      toast.error('Please provide resolution notes explaining the rationale.');
+      toast.error('Resolution notes are required');
       return;
     }
+    setResolving(true);
     try {
-      setResolving(true);
-      // Backend reads the "decision" key (fallback "status") plus "notes".
       await api.put(`/compliance/cases/${caseId}/resolve`, {
-        decision,
-        notes: resolution.notes
+        decision: actionStatus,
+        status: actionStatus,
+        action: actionStatus,
+        notes: resolution.notes,
+        remarks: resolution.notes
       });
-      const label = decision.replace(/_/g, ' ').toLowerCase();
-      toast.success(`Case CASE-00${caseId} resolved (${label}). Audit ledger updated.`);
+      toast.success(`Case updated to ${actionStatus.replace(/_/g, ' ')}`);
       setSelectedCase(null);
       setResolution({ notes: '', assignedTo: 'compliance' });
-      await fetchData();
+      fetchData();
     } catch (err: any) {
       console.error(err);
-      toast.error(err.response?.data?.message || 'Error resolving compliance case');
+      toast.error(err.response?.data?.message || 'Failed to update case');
     } finally {
       setResolving(false);
     }
@@ -137,8 +133,8 @@ export default function ComplianceCases() {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
-        {/* Left Column: Two distinct cards */}
-        <div className="lg:col-span-2 space-y-6">
+        {/* Left Column: Expandable full width when no case is selected */}
+        <div className={`space-y-6 transition-all duration-300 ${selectedCase ? 'lg:col-span-2' : 'lg:col-span-3'}`}>
           
           {/* Card 1: Compliance Cases Queue */}
           <div className="glass-card rounded-3xl p-6 space-y-4">
@@ -266,11 +262,20 @@ export default function ComplianceCases() {
 
         </div>
 
-        {/* INVESTIGATION WORKBENCH */}
-        <div className="glass-card rounded-3xl p-6 space-y-6">
-          <h3 className="font-bold text-base border-b dark:border-slate-800 pb-3">Investigator workbench</h3>
+        {/* INVESTIGATION WORKBENCH (Only rendered when a case is selected) */}
+        {selectedCase && (
+          <div className="glass-card rounded-3xl p-6 space-y-6 h-fit self-start">
+            <div className="flex items-center justify-between border-b dark:border-slate-800 pb-3">
+              <h3 className="font-bold text-base">Investigator workbench</h3>
+              <button 
+                onClick={() => setSelectedCase(null)} 
+                className="p-1.5 rounded-xl border dark:border-slate-800 border-slate-200 dark:hover:bg-slate-900 hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition-colors"
+                title="Close Workbench"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
 
-          {selectedCase ? (
             <div className="space-y-6 text-xs">
               <div className="space-y-1">
                 <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">CASE ID: CASE-00{selectedCase.id}</span>
@@ -321,21 +326,21 @@ export default function ComplianceCases() {
                     <button
                       onClick={() => handleResolveCase(selectedCase.id, 'RESOLVED_CLEARED')}
                       disabled={resolving}
-                      className="py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold transition-all flex items-center justify-center gap-1 hover:shadow-lg hover:shadow-emerald-500/10 disabled:opacity-60"
+                      className="py-2.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25 font-bold transition-all flex items-center justify-center gap-1.5 shadow-xs disabled:opacity-60"
                     >
                       <ShieldCheck className="h-4 w-4" /> Clear Entity
                     </button>
                     <button
                       onClick={() => handleResolveCase(selectedCase.id, 'RESOLVED_BLOCKED')}
                       disabled={resolving}
-                      className="py-2.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-bold transition-all flex items-center justify-center gap-1 hover:shadow-lg hover:shadow-rose-500/10 disabled:opacity-60"
+                      className="py-2.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/25 font-bold transition-all flex items-center justify-center gap-1.5 shadow-xs disabled:opacity-60"
                     >
                       <Ban className="h-4 w-4" /> Block Entity
                     </button>
                     <button
                       onClick={() => handleResolveCase(selectedCase.id, 'ESCALATED')}
                       disabled={resolving}
-                      className="col-span-2 py-2.5 rounded-xl bg-purple-500 hover:bg-purple-600 text-white font-bold transition-all flex items-center justify-center gap-1 hover:shadow-lg hover:shadow-purple-500/10 disabled:opacity-60"
+                      className="col-span-2 py-2.5 rounded-xl bg-purple-500/10 hover:bg-purple-500/20 text-purple-600 dark:text-purple-300 border border-purple-500/25 font-bold transition-all flex items-center justify-center gap-1.5 shadow-xs disabled:opacity-60"
                     >
                       <ArrowUpCircle className="h-4 w-4" /> Escalate Case
                     </button>
@@ -347,12 +352,8 @@ export default function ComplianceCases() {
                 </div>
               )}
             </div>
-          ) : (
-            <div className="py-20 text-center text-slate-400 text-xs font-semibold">
-              Select a pending matching case from the queue to start SDN or watchlists verification audits.
-            </div>
-          )}
-        </div>
+          </div>
+        )}
 
       </div>
     </div>

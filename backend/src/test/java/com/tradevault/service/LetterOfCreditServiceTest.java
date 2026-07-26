@@ -3,6 +3,7 @@ package com.tradevault.service;
 import com.tradevault.entity.*;
 import com.tradevault.entity.enums.*;
 import com.tradevault.exception.BadRequestException;
+import com.tradevault.exception.ComplianceHoldException;
 import com.tradevault.exception.ResourceNotFoundException;
 import com.tradevault.repository.*;
 import org.junit.jupiter.api.BeforeEach;
@@ -52,6 +53,9 @@ public class LetterOfCreditServiceTest {
 
     @Mock
     private NotificationRepository notificationRepository;
+
+    @Mock
+    private UserRepository userRepository;
 
     @InjectMocks
     private LetterOfCreditServiceImpl lcService;
@@ -113,16 +117,18 @@ public class LetterOfCreditServiceTest {
     void updateStatus_complianceHold() {
         // Mock a flagged screening entry to simulate compliance hold
         when(lcRepository.findById(10L)).thenReturn(Optional.of(lc));
+        when(userRepository.findByUsername("testuser")).thenReturn(Optional.of(new User("testuser", "pass", "email@test.com", "Test User", "ADMIN")));
         when(sanctionsScreeningRepository.findByTransactionIdAndStatus("LC-12345", SanctionsScreeningStatus.FLAGGED))
                 .thenReturn(Collections.singletonList(new SanctionsScreening()));
 
-        assertThrows(IllegalStateException.class, () -> lcService.updateStatus(10L, LetterOfCreditStatus.ACTIVE, "testuser"));
+        assertThrows(ComplianceHoldException.class, () -> lcService.updateStatus(10L, LetterOfCreditStatus.ACTIVE, "testuser"));
     }
 
     @Test
     void updateStatus_activeSuccess() {
         lc.setStatus(LetterOfCreditStatus.APPROVED); // APPROVED -> ACTIVE is the valid lifecycle transition
         when(lcRepository.findById(10L)).thenReturn(Optional.of(lc));
+        when(userRepository.findByUsername("testuser")).thenReturn(Optional.of(new User("testuser", "pass", "email@test.com", "Test User", "ADMIN")));
         when(sanctionsScreeningRepository.findByTransactionIdAndStatus("LC-12345", SanctionsScreeningStatus.FLAGGED))
                 .thenReturn(Collections.emptyList());
         when(lcRepository.save(any(LetterOfCredit.class))).thenAnswer(invocation -> invocation.getArgument(0));

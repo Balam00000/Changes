@@ -7,7 +7,10 @@ import com.tradevault.entity.enums.BGType;
 import com.tradevault.entity.enums.CreditFacilityStatus;
 import com.tradevault.entity.enums.SanctionsScreeningStatus;
 import com.tradevault.exception.BadRequestException;
+import com.tradevault.exception.ComplianceHoldException;
+import com.tradevault.exception.InvalidStatusTransitionException;
 import com.tradevault.exception.ResourceNotFoundException;
+import com.tradevault.exception.UnauthorizedAccessException;
 import com.tradevault.repository.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -185,7 +188,7 @@ public class BankGuaranteeServiceImpl implements BankGuaranteeService {
             String role = userRepository.findByUsername(username).map(User::getRole).orElse(null);
             if (!"ADMIN".equals(role) && !"OPERATIONS".equals(role)) {
                 logger.warn("BG activation blocked: user='{}' role='{}' may not activate", username, role);
-                throw new org.springframework.security.access.AccessDeniedException(
+                throw new UnauthorizedAccessException(
                         "Only Admin or Trade Operations can activate. Relationship Managers can approve but not activate.");
             }
         }
@@ -201,7 +204,7 @@ public class BankGuaranteeServiceImpl implements BankGuaranteeService {
                     "Blocked status update on BG " + bg.getBgNumber()
                             + " — open compliance hold (FLAGGED screening). Resolve via Compliance module first.",
                     null);
-            throw new IllegalStateException(
+            throw new ComplianceHoldException(
                     "COMPLIANCE_HOLD: Bank Guarantee '" + bg.getBgNumber()
                             + "' has an unresolved sanctions screening flag. " +
                             "A Compliance Manager must clear or block this entity before status can be advanced.");
@@ -310,7 +313,7 @@ public class BankGuaranteeServiceImpl implements BankGuaranteeService {
         }
         if (!allowed) {
             logger.warn("Invalid BG status transition attempted: {} -> {}", from, to);
-            throw new BadRequestException("Invalid Bank Guarantee status transition: " + from + " -> " + to);
+            throw new InvalidStatusTransitionException("Invalid Bank Guarantee status transition: " + from + " -> " + to);
         }
     }
 

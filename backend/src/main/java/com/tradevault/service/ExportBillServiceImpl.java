@@ -8,6 +8,8 @@ import com.tradevault.entity.enums.CollectionInstructionType;
 import com.tradevault.entity.enums.LetterOfCreditStatus;
 import com.tradevault.entity.enums.SanctionsScreeningStatus;
 import com.tradevault.exception.BadRequestException;
+import com.tradevault.exception.ComplianceHoldException;
+import com.tradevault.exception.InvalidStatusTransitionException;
 import com.tradevault.exception.ResourceNotFoundException;
 import com.tradevault.repository.*;
 import org.slf4j.Logger;
@@ -165,7 +167,7 @@ public class ExportBillServiceImpl implements ExportBillService {
                     bill.getBillNumber(), username);
             auditLogService.log(null, username, "COMPLIANCE_HOLD_BLOCKED",
                     "Blocked status update on bill " + bill.getBillNumber() + " — open compliance hold (FLAGGED screening). Resolve via Compliance module first.", null);
-            throw new IllegalStateException(
+            throw new ComplianceHoldException(
                     "COMPLIANCE_HOLD: Export Bill '" + bill.getBillNumber() + "' has an unresolved sanctions screening flag. " +
                     "A Compliance Manager must clear or block this entity before status can be advanced.");
         }
@@ -270,7 +272,7 @@ public class ExportBillServiceImpl implements ExportBillService {
                     instruction.getInstructionRef(), username);
             auditLogService.log(null, username, "COMPLIANCE_HOLD_BLOCKED",
                     "Blocked status update on collection " + instruction.getInstructionRef() + " — open compliance hold (FLAGGED screening). Resolve via Compliance module first.", null);
-            throw new IllegalStateException(
+            throw new ComplianceHoldException(
                     "COMPLIANCE_HOLD: Collection Instruction '" + instruction.getInstructionRef() + "' has an unresolved sanctions screening flag. " +
                     "A Compliance Manager must clear or block this entity before status can be advanced.");
         }
@@ -532,7 +534,7 @@ public class ExportBillServiceImpl implements ExportBillService {
         if (!allowed.contains(to)) {
             logger.warn("Invalid Export Bill status transition '{}' -> '{}' for bill='{}', user='{}'",
                     from, to, billNumber, username);
-            throw new BadRequestException(
+            throw new InvalidStatusTransitionException(
                     "Invalid Export Bill status transition: " + from + " -> " + to);
         }
     }
@@ -574,7 +576,7 @@ public class ExportBillServiceImpl implements ExportBillService {
         if (!allowed.contains(to)) {
             logger.warn("Invalid Collection Instruction status transition '{}' -> '{}' for instruction='{}', user='{}'",
                     from, to, instructionRef, username);
-            throw new BadRequestException(
+            throw new InvalidStatusTransitionException(
                     "Invalid Collection Instruction status transition: " + from + " -> " + to);
         }
     }

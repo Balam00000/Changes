@@ -231,9 +231,9 @@ export default function Dashboard() {
   }
 
   const instrumentDistribution = [
-    { name: 'Letters of Credit', value: stats?.lcExposure || 14500000, color: '#6366f1' },
-    { name: 'Bank Guarantees', value: stats?.bgExposure || 1500000, color: '#0d9488' },
-    { name: 'Export Bills', value: stats?.billExposure || 2200000, color: '#9333ea' },
+    { name: 'Letters of Credit', value: Number(stats?.lcExposure || 0), color: '#6366f1' },
+    { name: 'Bank Guarantees', value: Number(stats?.bgExposure || 0), color: '#0d9488' },
+    { name: 'Export Bills', value: Number(stats?.billExposure || 0), color: '#9333ea' },
   ];
 
   const formatCurrency = (val: number) => {

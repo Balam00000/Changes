@@ -5,6 +5,7 @@ import com.tradevault.dto.*;
 import com.tradevault.entity.User;
 import com.tradevault.entity.enums.UserStatus;
 import com.tradevault.exception.BadRequestException;
+import com.tradevault.exception.DuplicateResourceException;
 import com.tradevault.exception.ResourceNotFoundException;
 import com.tradevault.repository.UserRepository;
 import org.slf4j.Logger;
@@ -95,12 +96,12 @@ public class AuthServiceImpl implements AuthService {
 
         if (userRepository.existsByUsername(registerRequest.getUsername())) {
             logger.warn("Registration failed — username='{}' already taken", registerRequest.getUsername());
-            throw new BadRequestException("Username is already taken!");
+            throw new DuplicateResourceException("Username is already taken!");
         }
 
         if (userRepository.existsByEmail(registerRequest.getEmail())) {
             logger.warn("Registration failed — email='{}' already in use", registerRequest.getEmail());
-            throw new BadRequestException("Email Address already in use!");
+            throw new DuplicateResourceException("Email Address already in use!");
         }
 
         User user = new User(
@@ -170,7 +171,7 @@ public class AuthServiceImpl implements AuthService {
                 if (userRepository.existsByUsername(newUname)) {
                     logger.warn("Username change rejected — '{}' already taken, requested by '{}'", newUname,
                             currentUsername);
-                    throw new BadRequestException("Username '" + newUname + "' is already taken.");
+                    throw new DuplicateResourceException("Username '" + newUname + "' is already taken.");
                 }
                 logger.info("Username changed from '{}' to '{}'", currentUsername, newUname);
                 user.setUsername(newUname);
@@ -184,7 +185,7 @@ public class AuthServiceImpl implements AuthService {
                 if (userRepository.existsByEmail(newEmail)) {
                     logger.warn("Email change rejected — '{}' already in use, requested by '{}'", newEmail,
                             currentUsername);
-                    throw new BadRequestException("Email '" + newEmail + "' is already in use.");
+                    throw new DuplicateResourceException("Email '" + newEmail + "' is already in use.");
                 }
                 logger.info("Email updated for username='{}'", currentUsername);
                 user.setEmail(newEmail);

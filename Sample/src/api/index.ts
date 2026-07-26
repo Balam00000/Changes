@@ -136,7 +136,10 @@ export const complianceApi = {
 
 /* ── Analytics APIs — /analytics ────────────────────────────────────────────── */
 export const analyticsApi = {
-  getSummary: () => api.get<ApiResponse<any>>('/analytics/summary'),
+  getSummary: (params?: { clientId?: number; dateFrom?: string; dateTo?: string }) =>
+    api.get<ApiResponse<any>>('/analytics/summary', { params }),
+  getDetails: (params?: { clientId?: number; dateFrom?: string; dateTo?: string }) =>
+    api.get<ApiResponse<any>>('/analytics/details', { params }),
 };
 
 /* ── Notifications APIs — /notifications ────────────────────────────────────── */
